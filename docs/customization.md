@@ -1,27 +1,43 @@
-# 如何把样例定制成自己的桌面软件
+# 创建与配置桌面应用
 
-建议先保留底层 `BackendManager`、IPC、Python 包名不变，只修改业务页面和应用外观。
-当前**没有项目重命名向导**，所以改名时必须考虑多个来源。
+## 从模板创建项目
 
-## 修改应用名称与发行文件名
+在原始模板根目录执行 `node scripts/project.mjs create ../my-app`。终端会逐项询问，回车采用方括号内的值，在确认时输入 `n` 可取消。若要在自动化环境中跳过提问，可直接指定参数。
 
-| 目标 | 文件 |
+```powershell
+node scripts/project.mjs create ../my-app --product "星河工具" --app-id cn.example.tools --python 3.12 --width 1280 --height 800 --yes
+cd ../my-app
+pnpm install
+pnpm dev
+```
+
+目标必须是新目录或空目录。脚手架只生成模板清单内的源码、脚本、测试、文档和 CI 配置，跳过 Git 历史、个人环境文件、依赖和构建产物。新项目保留配置工具。再次创建其他项目时，请从原始模板运行创建命令。
+
+## 查看与修改配置
+
+在已生成的项目根目录运行以下命令。请先关闭正在运行的应用，再修改配置并重新启动。修改发行包需要重新构建。
+
+```powershell
+pnpm project:info
+pnpm configure --product "星河工具 Pro" --version 1.2.0 --dry-run
+pnpm configure --product "星河工具 Pro" --version 1.2.0 --yes
+```
+
+不带参数的 `pnpm configure` 打开交互向导。创建和配置均支持 `--dry-run` 预览、`--yes` 跳过提问。非交互环境沿用默认值或项目现有值。
+
+| 参数 | 含义 |
 | --- | --- |
-| npm 包标识与前端版本 | `package.json` 的 `name` / `version` |
-| Electron 产品名、App ID | `electron-builder.yml` 的 `productName` / `appId` |
-| 页面和导航显示文本 | `src/renderer/index.html`、`components/AppSidebar.vue` |
-| 示例项目的文字介绍 | `README.md`、相关页面/文档 |
+| `--name` | 仅创建时指定。默认从目录名推导，使用小写字母、数字和短横线，以字母开头 |
+| `--backend` | 仅创建时指定。默认由项目名生成，例如 `my_app_backend`。使用小写 Python 标识符，以 `_backend` 结尾 |
+| `--product` | 中文或英文显示名，用于窗口标题、侧栏和 Windows EXE 文件名，无需扩展名 |
+| `--app-id` | 应用 ID，发行前请设置为自己的反向域名，例如 `cn.example.tools` |
+| `--version` | 桌面应用版本，如 `1.2.0`。Python 包和 API 版本独立维护 |
+| `--python` | 解释器版本，例如 `3.12` 或 `3.12.9`。更改声明后关闭后端并运行 `pnpm setup` 同步环境 |
+| `--width`、`--height` | 初始宽度 800–8192，初始高度 600–8192，单位为像素 |
 
-`productName` 改动会改变 EXE 名称，而目前部分 Windows smoke 脚本
-（`scripts/smoke/electron.mjs` 和 `scripts/smoke/parent-exit.mjs`）
-按 `SampleApp.exe` 查找发行文件。更名后同步修改这些脚本、`scripts/lib/release-audit.mjs` 和 README。
-`appId` / 应用名的变化也可能改变 Windows 的用户数据目录。
-不要把持久业务数据放到 `dist/win-unpacked` 中。
+创建时自动同步 Python 源码目录、发行包名、导入、启动参数、Nuitka 编译、测试和 CI。配置时只按需更新 `package.json`、`electron-builder.yml`、`src/shared/app-config.json` 和 `backend/.python-version`，保留业务代码。
 
-**谨慎修改 Python 包名** `sample_backend`：目前 `backend/pyproject.toml`、
-`__main__.py` 的 uvicorn 入口、`src/main/backend-manager.ts` 的启动参数、
-smoke 测试以及[打包脚本](portable-build.md)都依赖这个模块名。业务项目通常无须修改内部模块名，
-更改软件显示名称就够了。
+更改显示名会改变 EXE 文件名，也可能改变 Electron 用户数据目录。已有数据不会自动迁移。不要把持久业务数据放在 `dist/win-unpacked` 中。
 
 ## 加 Python 依赖
 

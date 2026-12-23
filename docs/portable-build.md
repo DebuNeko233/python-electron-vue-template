@@ -7,7 +7,7 @@
 | `pnpm build:plain` | `dist/plain/win-unpacked/` | 普通测试包，保留应用源码，跳过 Nuitka 和 Electron 加固，无需 MSVC |
 | `pnpm clean` | 删除仓库内的 `build/`、`out/` 和 `dist/` | 同时清除原生缓存，保留开发虚拟环境、uv 缓存和用户数据 |
 
-两种目录都要整体复制，运行其中的 `SampleApp.exe`。构建前先关闭正在运行的对应版本。构建和清理共享 Windows 命名管道锁，同一工作目录一次只能运行其中一个命令。
+两种目录都要整体复制，运行其中以应用显示名命名的 EXE 文件。构建前先关闭正在运行的对应版本。构建和清理共享 Windows 命名管道锁，同一工作目录一次只能运行其中一个命令。
 
 ## Python 运行时
 

@@ -79,7 +79,7 @@ pnpm python:info
 
 ## 绿色版无法启动后端
 
-首先确认复制的是**整个** `dist/win-unpacked/`，而非只有 `SampleApp.exe`。
+首先确认复制的是**整个** `dist/win-unpacked/`，只复制 EXE 文件会缺少后端资源。
 
 检查 `dist/win-unpacked/resources/backend/manifest.json` 与其中的 Python 路径；
 确认业务包、模型、原生扩展和 SDK DLL 已随发行包存在。

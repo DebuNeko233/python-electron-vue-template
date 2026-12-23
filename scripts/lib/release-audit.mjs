@@ -1,5 +1,6 @@
 /** Inspect the packaged artifacts themselves. YAML alone cannot prove which fuses were applied. */
 import assert from 'node:assert/strict'
+import appConfig from '../../src/shared/app-config.json' with { type: 'json' }
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -71,7 +72,7 @@ export function checkArchive(archive, expectedHash, hashes) {
 }
 
 export async function auditElectron(folder, hashes) {
-  const exe = path.join(folder, 'SampleApp.exe')
+  const exe = path.join(folder, appConfig.productName + '.exe')
   const archive = path.join(folder, 'resources', 'app.asar')
   checkFuses(await getCurrentFuseWire(exe))
   // 只解析 PE 资源，不改写文件，也不将此检查当作 Authenticode 验签。

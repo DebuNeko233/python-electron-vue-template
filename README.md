@@ -2,7 +2,20 @@
 
 基于 **Electron + Vue 3 + TypeScript + Python FastAPI + uv** 的轻量级 Windows 桌面应用模板。前后端分离开发，内置可运行的 IPC、HTTP、WebSocket 示例，支持独立 Python 运行时的绿色软件打包。
 
-**仓库名** `python-electron-vue-template` 只表示这是可复用的模板；示例应用仍叫 `SampleApp`，后端 Python 包仍叫 `sample_backend`，避免无意义的运行时破坏性重命名。
+## 用脚手架创建项目
+
+在 Windows x64 上准备 Node.js 22.12+ 和 pnpm。在希望存放新项目的目录中执行以下命令，按提示设置中文显示名、应用 ID、Python 模块名、版本和窗口大小。
+
+```powershell
+npx --yes "github:DebuNeko233/python-electron-vue-template" create my-app
+cd my-app
+pnpm install
+pnpm dev
+```
+
+以上命令使用 GitHub 默认分支。若已下载某个分支的源码，在模板根目录运行 `node scripts/project.mjs create ../my-app` 即可使用该分支的脚手架，无需先安装模板依赖。目标必须是新目录或空目录。
+
+在生成的项目内运行 `pnpm project:info` 查看配置，运行 `pnpm configure` 再次打开向导。也可以[通过参数创建、预览和修改配置](docs/customization.md)。默认模板仍可直接运行，示例应用名为 `SampleApp`，Python 模块名为 `sample_backend`。
 
 ## 核心能力
 
@@ -14,7 +27,7 @@
 - **可靠的运行管理**：开发后端独立运行，发行版由 Electron 管理后端启动、连接、日志及退出。
 - **可扩展的代码结构**：Vue 按视图、组件、组合式函数和服务组织；FastAPI 按路由、业务服务和基础配置组织。
 
-## 快速开始
+## 直接运行模板示例
 
 开发环境：**Windows x64、Node.js 22.12+、pnpm**。**无需预装 uv**：首次使用 Python 功能时会自动检查或下载 uv 到项目本地 `.tools/uv/`（需要联网）。
 
@@ -31,6 +44,9 @@ pnpm dev
 
 | 命令 | 用途 |
 | --- | --- |
+| `pnpm create:app ../my-app` | 从原始模板创建新项目 |
+| `pnpm project:info` | 查看当前项目配置 |
+| `pnpm configure` | 调整显示名、应用 ID、版本和初始窗口尺寸 |
 | `pnpm dev` | 检测/引导 uv 后一键启动开发环境 |
 | `pnpm dev:combined` | 前后端在同一个终端运行，方便集中查看输出 |
 | `pnpm dev:frontend` | 仅启动 Electron/Vue |
@@ -52,7 +68,7 @@ pnpm dev
 pnpm build
 ```
 
-构建产物位于 `dist/win-unpacked/`。将**整个目录**复制到目标 Windows 电脑，运行其中的 `SampleApp.exe`，不要只复制 EXE。
+构建产物位于 `dist/win-unpacked/`。将**整个目录**复制到目标 Windows 电脑，运行其中以应用显示名命名的 EXE（默认 `SampleApp.exe`），不要只复制 EXE。
 
 如果本机没有 uv，构建脚本会先自动下载校验到 `.tools/uv/`，然后优先复用 uv 已安装的 Python 版本。发行包包含独立解释器和项目依赖，不依赖开发用的 `.venv`。
 

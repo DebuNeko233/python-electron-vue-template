@@ -1,0 +1,101 @@
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import test from 'node:test'
+import { fileURLToPath } from 'node:url'
+import { configureProject, readProject } from '../lib/project.mjs'
+
+const root = fileURLToPath(new URL('../../', import.meta.url))
+function fixture(t) {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'desktop cli-'))
+  t.after(() => fs.rmSync(cwd, { recursive: true, force: true, maxRetries: 3 }))
+  const target = path.join(cwd, 'Orbit Desk')
+  const read = file => fs.readFileSync(path.join(target, file), 'utf8')
+  function run(args, ok = true, from = cwd) {
+    const cli = path.join(from === cwd ? root : from, 'scripts/project.mjs')
+    const result = spawnSync(process.execPath, [cli, ...args], {
+      cwd: from, encoding: 'utf8', timeout: 15_000,
+    })
+    assert.equal(result.status, ok ? 0 : 1, result.stderr || result.stdout)
+    return result.stdout
+  }
+  return { target, read, run }
+}
+
+test('scaffold ships a clean standalone project with consistent Python names', t => {
+  const { target, read, run } = fixture(t)
+  run(['create', 'Orbit Desk', '--backend', 'orbit_service_backend', '--product', '星河工具 Pro',
+    '--app-id', 'cn.orbit.tools', '--python', '3.11', '--version', '1.2.3', '--width', '1280', '-y'])
+  const config = JSON.parse(run(['show'], true, target))
+  assert.deepEqual(config, { name: 'orbit-desk', product: '星河工具 Pro', 'app-id': 'cn.orbit.tools',
+    backend: 'orbit_service_backend', python: '3.11', version: '1.2.3', width: 1280, height: readProject(root).config.height })
+  assert.match(read('backend/pyproject.toml'), /name = "orbit-service-backend"/)
+  assert.match(read('backend/src/orbit_service_backend/__main__.py'), /orbit_service_backend.main:app/)
+  assert.match(read('src/main/index.ts'), /\.orbit-desk'/)
+  assert.match(read('scripts/lib/compile-backend.py'), /PACKAGE = 'orbit_service_backend'/)
+  assert.match(read('scripts/build.mjs'), /orbit_service_backend/)
+  assert.match(read('.github/workflows/quality.yml'), /orbit_service_backend\/main.py/)
+  assert.equal(read('.gitignore').replaceAll('\r\n', '\n'),
+    fs.readFileSync(path.join(root, '.gitignore'), 'utf8').replaceAll('\r\n', '\n'))
+  for (const file of ['.env', '.git', 'node_modules', '.tools', 'backend/.venv', 'backend/uv.lock',
+    'backend/src/sample_backend', 'build', 'out', 'dist', 'scripts/lib/template-files.json']) {
+    assert.equal(fs.existsSync(path.join(target, file)), false, file)
+  }
+})
+
+test('preview and configure preserve business files and unrelated metadata', t => {
+  const { target, read, run } = fixture(t)
+  run(['create', target, '--dry-run'])
+  assert.equal(fs.existsSync(target), false)
+  fs.mkdirSync(target)
+  run(['create', target, '--yes'])
+  const custom = path.join(target, 'src/renderer/src/App.vue')
+  fs.writeFileSync(custom, 'custom work')
+  const pkg = JSON.parse(read('package.json'))
+  pkg.scripts.custom = 'echo custom'
+  fs.writeFileSync(path.join(target, 'package.json'), JSON.stringify(pkg))
+  const args = ['configure', '--product', '新名称', '--app-id', 'dev.new.app', '--height', '880',
+    '--version', '1.0.0', '--python', '3.12.9']
+  const before = run(['show'], true, target)
+  run([...args, '--dry-run'], true, target)
+  assert.equal(run(['show'], true, target), before)
+  run([...args, '--yes'], true, target)
+  const changed = JSON.parse(run(['show'], true, target))
+  assert.equal(changed.product, '新名称')
+  assert.equal(changed.height, 880)
+  assert.equal(changed.python, '3.12.9')
+  assert.equal(changed['app-id'], 'dev.new.app')
+  assert.equal(changed.version, '1.0.0')
+  assert.equal(JSON.parse(read('package.json')).scripts.custom, 'echo custom')
+  assert.equal(read('src/renderer/src/App.vue'), 'custom work')
+  assert.match(run([...args, '-y'], true, target), /未变化/)
+  run(['create', target, '--yes'], false)
+  run(['configure', target, '--backend', 'rename_backend'], false)
+  assert.equal(read('src/renderer/src/App.vue'), 'custom work')
+})
+
+test('rejects invalid parameters without creating files', t => {
+  const { target, run } = fixture(t)
+  for (const [key, value] of [['name', '../bad'], ['product', 'CON'], ['product', 'a/b'],
+    ['app-id', 'test\nname: x'], ['backend', '../bad_backend'], ['version', '1.0'],
+    ['python', '3.8'], ['width', '799'], ['height', 'NaN'], ['unknown', 'abc']]) {
+    run(['create', target, '--' + key, value, '--yes'], false)
+    assert.equal(fs.existsSync(target), false)
+  }
+})
+
+test('rolls back earlier writes if a configuration file changed concurrently', t => {
+  const { target, run, read } = fixture(t)
+  run(['create', target, '--yes'])
+  const project = readProject(target)
+  const before = read('package.json')
+  fs.appendFileSync(path.join(target, 'electron-builder.yml'), '# another edit\n')
+  assert.throws(() => configureProject(target, project, {
+    ...project.config, version: '2.0.0', product: 'New App',
+  }, false), /配置已被修改/)
+  assert.equal(read('package.json'), before)
+  assert.match(read('electron-builder.yml'), /another edit/)
+  assert.equal(read('src/shared/app-config.json'), project.files.get('src/shared/app-config.json'))
+})

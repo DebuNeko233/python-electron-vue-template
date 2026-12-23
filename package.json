@@ -4,7 +4,13 @@
   "private": true,
   "type": "module",
   "main": "./out/main/index.js",
+  "bin": {
+    "create-python-electron-vue": "./scripts/project.mjs"
+  },
   "scripts": {
+    "create:app": "node scripts/project.mjs create",
+    "configure": "node scripts/project.mjs configure",
+    "project:info": "node scripts/project.mjs show",
     "dev": "node scripts/dev.mjs",
     "dev:combined": "node scripts/dev.mjs --combined",
     "dev:frontend": "node scripts/ensure-electron.mjs && electron-vite dev",

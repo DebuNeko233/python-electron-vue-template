@@ -5,6 +5,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import appConfig from '../shared/app-config.json'
 import { BackendManager } from './backend-manager'
 import { EventStream } from './event-stream'
 import { installLogging } from './logging'
@@ -125,8 +126,8 @@ function registerIpc(): void {
 function createWindow(show = true): BrowserWindow {
   mainWindow = new BrowserWindow({
     show,
-    width: 1200,
-    height: 790,
+    width: appConfig.width,
+    height: appConfig.height,
     minWidth: 800,
     minHeight: 600,
     autoHideMenuBar: true,

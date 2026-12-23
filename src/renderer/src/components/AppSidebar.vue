@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import appConfig from '../../../shared/app-config.json'
 import { navigationItems, type PageId } from '../navigation'
 
 defineProps<{ activePage: PageId }>()
@@ -7,7 +8,10 @@ const emit = defineEmits<{ navigate: [page: PageId] }>()
 
 <template>
   <aside class="sidebar">
-    <div class="brand"><span class="logo">P</span> SampleApp</div>
+    <div class="brand">
+      <span class="logo">{{ Array.from(appConfig.productName)[0] }}</span>
+      <span class="product" :title="appConfig.productName">{{ appConfig.productName }}</span>
+    </div>
     <nav aria-label="示例页面">
       <button
         v-for="item in navigationItems"

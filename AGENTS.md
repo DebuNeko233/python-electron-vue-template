@@ -61,6 +61,10 @@ Windows x64 桌面软件样例，不是某个具体业务软件。
 
 `scripts/` 顶层仅放开发、环境引导、构建与清理入口；`scripts/tests/` 保存 Node 单元测试；`scripts/smoke/` 保存打包版真实进程测试；`scripts/lib/` 保存被复用的安全辅助函数。`pnpm dev:combined` 与 `pnpm dev` 共享 `scripts/dev.mjs`，修改启动逻辑必须同时验证两种模式。
 
+## 项目配置
+
+通过 `pnpm project:info` 查看项目参数，通过 `pnpm configure` 调整应用名、应用 ID、窗口、应用版本及 Python 版本。模板仓库新增需要随项目分发的文件时更新 `scripts/lib/template-files.json`。新建项目中只保留查看和配置功能。
+
 ## 常用命令（从仓库根目录执行）
 
 ~~~powershell
@@ -99,5 +103,5 @@ pnpm build
 ## 目前没有的东西
 
 模板没有用户账号体系、数据库、自动更新、业务权限、持久任务队列、
-跨平台发行保证、任意厂商 SDK/DLL/GPU 的自动封装、项目名称初始化向导。
+跨平台发行保证、任意厂商 SDK/DLL/GPU 的自动封装。
 业务提出明确需求并有测试标准后再逐步增加。

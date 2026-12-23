@@ -91,7 +91,7 @@ pnpm build
 ~~~
 
 正式版输出到 `dist/win-unpacked/`。需要强制重编时运行 `pnpm build:full`。未安装 MSVC 时可用 `pnpm build:plain` 生成含源码的测试包，输出到 `dist/plain/win-unpacked/`。详见[打包指南](portable-build.md)。
-必须复制整个文件夹，不能只复制 `SampleApp.exe`。
+必须复制整个文件夹，不能只复制 EXE 文件。
 
 打包过程复制 uv 缓存中已经安装的 Python 解释器，缺少对应版本时才下载；
 构建使用独立运行时，不依赖最终用户安装 Python、Node.js 或 uv。下载 uv 只发生在开发/构建机，**不会进入绿色软件**。

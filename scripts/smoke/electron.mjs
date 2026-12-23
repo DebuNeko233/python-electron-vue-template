@@ -1,9 +1,10 @@
 /**
- * 启动真实的 win-unpacked/SampleApp.exe，覆盖 Electron 启动及其管理的 Python。
+ * 启动实际打包的 Electron 应用，覆盖 Electron 启动及其管理的 Python。
  * 不与独立 Python 冒烟测试合并，因为这里重点验证进程所有权。
  */
 
 import assert from 'node:assert/strict'
+import appConfig from '../../src/shared/app-config.json' with { type: 'json' }
 import { spawn } from 'node:child_process'
 import { isWindowsPidAlive } from './helpers.mjs'
 import fs from 'node:fs'
@@ -14,8 +15,8 @@ if (process.platform !== 'win32') {
   throw new Error('Run the packaged Electron smoke test on Windows')
 }
 
-const executable = path.resolve(process.argv[2] ?? 'dist/win-unpacked', 'SampleApp.exe')
-assert.ok(fs.existsSync(executable), 'Packaged SampleApp.exe was not built')
+const executable = path.resolve(process.argv[2] ?? 'dist/win-unpacked', appConfig.productName + '.exe')
+assert.ok(fs.existsSync(executable), 'Missing packaged application: ' + executable)
 
 const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'sample-electron-smoke-'))
 const reportPath = path.join(folder, 'report.json')
