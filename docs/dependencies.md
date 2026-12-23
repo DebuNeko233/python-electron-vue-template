@@ -17,6 +17,12 @@
 
 Nuitka 仅在 `backend/pyproject.toml` 的 `[dependency-groups].dev` 中指定版本。运行 `uv sync --project backend` 后可用 `uv run --project backend python -m nuitka --version` 查看。构建时使用 `uv export --no-dev` 导出生产依赖，并在打包前后检查 Nuitka 未进入发行环境。
 
+FastAPI 的 TestClient 使用开发依赖 `httpx2`。2.18 系列要求 Python 3.11 及以上，因此 Python 3.10 继续使用 2.14 系列。升级时在默认环境和最低支持版本分别验证。以下命令使用临时环境，不改动 `backend/.venv`。
+
+~~~powershell
+uv run --isolated --project backend --python 3.10 --group dev pytest -q backend/tests
+~~~
+
 ## 添加依赖
 
 前端：

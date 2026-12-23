@@ -9,6 +9,10 @@
 - `src/main/` 处理启动中的请求、重连取消和重复退出。开发模式仍由外部进程管理 Python。
 - `scripts/tests/` 和 `scripts/smoke/` 覆盖独立单测与打包进程测试。
 
+## 依赖更新
+
+同步前端与 Electron 构建依赖的版本下限，更新 resedit 和 uv。后端按 Python 版本选择 httpx2，Linux CI 在默认环境之外单独验证 Python 3.10 的 TestClient。Python 生产依赖和 Nuitka 版本保持不变。
+
 ## 验证
 
 运行 `pnpm test:backend`、`pnpm test:scripts` 与 `pnpm typecheck`。按[打包指南](portable-build.md)在 Windows x64 依次验证强制编译、普通包和默认增量构建。合并前查看 PR 对应的 quality 结果，确认两种输出相互独立，增量构建复用已验收的扩展，上传产物为加固版。

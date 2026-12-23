@@ -5,8 +5,8 @@
 ## 检测与安装顺序
 
 1. 尝试系统命令 `uv self version`，只有成功且返回 `uv x.y.z` 才采用它。
-2. 系统没有可用 uv，则检查被 Git 忽略的 `.tools/uv/0.13.5/<系统-架构>/uv.exe`（Windows），或 `uv`（macOS/Linux）。
-3. 本地也不存在，则从 [Astral uv 官方发布页面](https://github.com/astral-sh/uv/releases) 下载 **uv 0.13.5** 的对应二进制压缩包和它的 `.sha256` 文件。
+2. 系统没有可用 uv，则检查被 Git 忽略的 `.tools/uv/0.13.15/<系统-架构>/uv.exe`（Windows），或 `uv`（macOS/Linux）。
+3. 本地也不存在，则从 [Astral uv 官方发布页面](https://github.com/astral-sh/uv/releases) 下载 **uv 0.13.15** 的对应二进制压缩包和它的 `.sha256` 文件。
 4. 对下载归档计算 SHA-256 并严格比较官方发布的值；只有一致才提取二进制，通过 `uv self version` 检查后原子写入本地缓存。
 5. 下次重复使用，不再下载。两次并发请求通过下载锁避免重复安装。
 
@@ -28,7 +28,7 @@ pnpm build
 
 ## 下载位置和支持的系统
 
-- Windows x64：`.tools/uv/0.13.5/win32-x64/uv.exe`
+- Windows x64：`.tools/uv/0.13.15/win32-x64/uv.exe`
 - Windows ARM64、Linux x64/ARM64、macOS Intel/Apple Silicon：自动选择官方对应归档。
 - 其他系统：提示手工安装，不会猜测不兼容的可执行文件。
 

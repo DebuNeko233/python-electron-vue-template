@@ -10,7 +10,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 // 固定的是本地引导工具版本，不是 Python 的版本。
-export const BOOTSTRAP_UV_VERSION = '0.13.5'
+export const BOOTSTRAP_UV_VERSION = '0.13.15'
 export const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
 export function uvAsset(platform = process.platform, arch = process.arch) {

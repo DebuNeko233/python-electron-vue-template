@@ -18,7 +18,7 @@ test('uv self version is used to detect installed uv', () => {
   let args
   const probe = checkUv('uv', (command, values) => {
     args = [command, values]
-    return { status: 0, stdout: 'uv 0.13.5 (build)', stderr: '' }
+    return { status: 0, stdout: `uv ${BOOTSTRAP_UV_VERSION} (build)`, stderr: '' }
   })
   assert.equal(probe, true)
   assert.deepEqual(args, ['uv', ['self', 'version']])

@@ -19,7 +19,7 @@ jobs:
           node-version: '22'
       - uses: astral-sh/setup-uv@v6
         with:
-          version: '0.13.5'
+          version: '0.13.15'
       - run: corepack enable
       - run: pnpm install --no-lockfile
       - run: uv sync --project backend --group dev
@@ -94,11 +94,13 @@ jobs:
           node-version: '22'
       - uses: astral-sh/setup-uv@v6
         with:
-          version: '0.13.5'
+          version: '0.13.15'
       - run: corepack enable
       - run: pnpm install --no-lockfile
       - run: uv sync --project backend --group dev
       - run: uv run --project backend pytest -q
+      - name: Verify TestClient on Python 3.10 with the compatible httpx2 branch
+        run: uv run --isolated --project backend --python 3.10 --group dev pytest -q backend/tests
       - run: pnpm test:scripts
       - run: uv run --project backend python -IB -m unittest discover -s scripts/tests
       - run: pnpm typecheck

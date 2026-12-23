@@ -13,7 +13,8 @@ dependencies = [
 [dependency-groups]
 dev = [
     "nuitka==4.4.4",
-    "httpx2>=2.14,<2.15",
+    "httpx2>=2.14,<2.15; python_version < '3.11'",
+    "httpx2>=2.18.1,<2.19; python_version >= '3.11'",
     "pytest>=8,<10",
 ]
 
