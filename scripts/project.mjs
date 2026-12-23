@@ -8,15 +8,15 @@ import { parseArgs } from 'node:util'
 import { configureProject, readProject, validate } from './lib/project.mjs'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
-const template = fs.existsSync(path.join(root, 'scripts/lib/template-files.json'))
 const labels = {
   name: '项目名（小写英文和短横线）', backend: 'Python 模块名（以 _backend 结尾）',
   product: '应用显示名', 'app-id': '应用 ID', version: '桌面应用版本',
   python: 'Python 版本', width: '窗口宽度', height: '窗口高度',
 }
 
-function help() {
+function help(template) {
   if (template) console.log('创建项目  node scripts/project.mjs create [目录] [--preset minimal|demo] [--name my-app] [--backend my_app_backend]')
+  if (template) console.log('升级运行时  node scripts/project.mjs upgrade <项目目录> [--module electron|python] [--yes]')
   console.log(`修改配置  node scripts/project.mjs configure [目录]
 查看配置  node scripts/project.mjs show [目录]
 可用选项  --product "星河工具" --app-id com.example.myapp --version 1.0.0
@@ -85,17 +85,26 @@ function nextSteps(target, preset) {
     : '首页位于 src/renderer/src/views/HomeView.vue。参阅 docs/extend-features.md。')
 }
 
-async function main() {
+async function main(generator, args) {
+  const template = Boolean(generator)
   const { positionals, values } = parseArgs({
-    allowPositionals: true,
+    args, allowPositionals: true,
     options: {
       ...Object.fromEntries(Object.keys(labels).map(key => [key, { type: 'string' }])),
-      preset: { type: 'string' }, help: { type: 'boolean', short: 'h' }, yes: { type: 'boolean', short: 'y' },
+      preset: { type: 'string' }, module: { type: 'string' }, help: { type: 'boolean', short: 'h' }, yes: { type: 'boolean', short: 'y' },
       'dry-run': { type: 'boolean' },
     },
   })
   const [action, directory] = positionals
-  if (values.help || !action) return help()
+  if (values.help || !action) return help(template)
+  if (action === 'upgrade') {
+    if (!template || !directory || positionals.length !== 2 ||
+      Object.keys(values).some(key => !['yes', 'dry-run', 'module'].includes(key))) {
+      throw new Error('请从新模板执行 upgrade <项目目录> [--module electron|python] [--yes]。')
+    }
+    return generator.upgrade(path.resolve(directory), values.yes && !values['dry-run'], values.module)
+  }
+  if (values.module !== undefined) throw new Error('--module 仅适用于 upgrade')
   const create = action === 'create'
   if (!['configure', 'show', 'create'].includes(action) || positionals.length > 2) {
     throw new Error('用法错误，请运行 node scripts/project.mjs --help。')
@@ -117,8 +126,7 @@ async function main() {
     const dir = directory ?? (create ? await ask('创建目录', values.name ?? 'my-app') : process.cwd())
     if (create && !directory && !prompt && !values.name) throw new Error('请指定新项目目录。')
     const target = path.resolve(dir)
-    const generator = create ? await import('./lib/create-project.mjs') : null
-    generator?.checkDestination(target)
+    if (create) generator.checkDestination(target)
     const current = readProject(create ? root : target)
     if (action === 'show') {
       if (Object.keys(values).length) throw new Error('show 只接受项目目录。')
@@ -152,7 +160,16 @@ async function main() {
   }
 }
 
-main().catch(error => {
-  console.error('[project]', error.message)
-  process.exitCode = 1
-})
+export async function run(generator, args) {
+  try {
+    await main(generator, args)
+  } catch (error) {
+    console.error('[project]', error.message)
+    process.exitCode = 1
+  }
+}
+
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))) {
+  const generator = new URL('../packages/create-python-electron-vue/create-project.mjs', import.meta.url)
+  await run(fs.existsSync(generator) ? await import(generator) : null, process.argv.slice(2))
+}

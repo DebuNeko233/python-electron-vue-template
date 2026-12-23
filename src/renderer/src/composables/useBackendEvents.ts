@@ -29,3 +29,10 @@ export function useBackendEvents() {
   })
   return { events }
 }
+
+// 二进制帧和 JSON 事件走不同的订阅。按协议解析原始字节。skipped 表示主进程因渲染器积压合并的帧数。
+export function useBinaryFrame(listener: (frame: Uint8Array, skipped: number) => void) {
+  let unsubscribe: (() => void) | undefined
+  onMounted(() => { unsubscribe = window.desktop.backend.onBinary(listener) })
+  onUnmounted(() => unsubscribe?.())
+}

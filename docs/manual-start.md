@@ -21,10 +21,10 @@ pnpm dev:backend
 等服务开始监听后，保留终端 A。在终端 B 检查后端是否就绪。
 
 ```powershell
-(Invoke-RestMethod http://127.0.0.1:8765/api/health).status
+Invoke-RestMethod http://127.0.0.1:8765/api/health | Select-Object status,project,protocol,version,accounts
 ```
 
-两种预设都应输出 `ready`。打开 [FastAPI 文档](http://127.0.0.1:8765/docs) 可查看当前项目实际注册的接口。修改 Python 源码会触发重载。
+两个预设都应返回 `status=ready`、`project=sample_backend`、`protocol=1` 和非空版本。`accounts` 默认为 `false`，此时可打开 [FastAPI 文档](http://127.0.0.1:8765/docs) 查看接口。启用账号后文档也需要身份验证。修改业务 Python 源码会触发重载。
 
 ## 2. 在终端 B 启动桌面窗口
 
@@ -38,7 +38,7 @@ pnpm dev:frontend
 
 ## 在 IDE 中直接调试 Python
 
-先在根目录运行 `pnpm run setup` 同步开发环境。在 IDE 里将解释器设为 `backend/.venv/Scripts/python.exe`，工作目录设为 `backend/`，运行模块 `sample_backend`，参数填 `--dev`。若系统已安装 uv，也可用下面的命令代替终端 A。
+先在根目录运行 `pnpm run setup` 同步开发环境。在 IDE 里将解释器设为 `backend/.venv/Scripts/python.exe`（macOS 和 Linux 为 `backend/.venv/bin/python`），工作目录设为 `backend/`，运行模块 `sample_backend`，参数填 `--dev`。若系统已安装 uv，也可用下面的命令代替终端 A。
 
 ```powershell
 cd backend

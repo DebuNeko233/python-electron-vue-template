@@ -33,7 +33,7 @@ test('scaffold ships a clean standalone project with consistent Python names', t
     backend: 'orbit_service_backend', python: '3.11', version: '1.2.3', width: 1280, height: readProject(root).config.height })
   assert.match(read('backend/pyproject.toml'), /name = "orbit-service-backend"/)
   assert.match(read('backend/src/orbit_service_backend/__main__.py'), /orbit_service_backend.main:app/)
-  assert.match(read('src/main/index.ts'), /\.orbit-desk'/)
+  assert.match(read('src/main/index.ts'), /orbit_service_backend/)
   assert.match(read('scripts/lib/compile-backend.py'), /PACKAGE = 'orbit_service_backend'/)
   assert.match(read('scripts/build.mjs'), /orbit_service_backend/)
   assert.match(read('.github/workflows/quality.yml'), /orbit_service_backend\/main.py/)
@@ -160,4 +160,53 @@ test('demo cleanup refuses edited examples and never touches added files', t => 
   fs.writeFileSync(path.join(target, demo), before)
   assert.equal(removeDemo(target, '--yes').status, 0)
   assert.equal(read(extra), 'new code')
+})
+
+test('upgrade previews, backs up complete packages, leaves business files intact and refuses local edits', async t => {
+  const { target, read, run } = fixture(t)
+  run(['create', 'Orbit Desk', '--yes'])
+  const file = 'packages/electron-python-runtime/src/bridge.ts'
+  const business = 'src/main/index.ts'
+  const original = read(file)
+  const old = original + '\n// from previous template\n'
+  const { digest } = await import('../lib/demo-preset.mjs')
+  const manifest = JSON.parse(read('framework.json'))
+  manifest.hashes[file] = digest(old)
+  fs.writeFileSync(path.join(target, 'framework.json'), JSON.stringify(manifest))
+  fs.writeFileSync(path.join(target, file), old)
+  fs.appendFileSync(path.join(target, business), '\n// customer\n')
+  const args = ['upgrade', 'Orbit Desk']
+  assert.match(run(args), /仅预览/)
+  run([...args, '--dry-run', '--yes'])
+  assert.equal(read(file), old)
+  run([...args, '--yes'])
+  assert.equal(read(file), original)
+  assert.match(read(business), /customer/)
+  const backup = fs.readdirSync(path.dirname(target)).find(name => name.startsWith('Orbit Desk-runtimes-'))
+  assert.equal(read('../' + backup + '/' + file), old)
+  assert.equal(read('../' + backup + '/packages/python-desktop-runtime/pyproject.toml'),
+    read('packages/python-desktop-runtime/pyproject.toml'))
+  assert.match(run(args), /已是当前版本/)
+  fs.appendFileSync(path.join(target, file), '// locally edited')
+  run([...args, '--yes'], false)
+  assert.match(read(file), /locally edited/)
+})
+
+test('a single package upgrade does not replace an independently managed sibling', async t => {
+  const { target, read, run } = fixture(t)
+  run(['create', 'Orbit Desk', '-y'])
+  const file = 'packages/python-desktop-runtime/README.md'
+  const other = 'packages/electron-python-runtime/src/bridge.ts'
+  const original = read(file)
+  const { digest } = await import('../lib/demo-preset.mjs')
+  const manifest = JSON.parse(read('framework.json'))
+  fs.appendFileSync(path.join(target, other), '\n// maintained separately')
+  fs.writeFileSync(path.join(target, file), 'previous')
+  manifest.hashes[file] = digest('previous')
+  fs.writeFileSync(path.join(target, 'framework.json'), JSON.stringify(manifest))
+  run(['upgrade', target, '--module', 'invalid', '-y'], false)
+  run(['upgrade', target, '--module', 'python', '-y'])
+  assert.equal(read(file), original)
+  assert.match(read(other), /maintained separately/)
+  run(['upgrade', target, '--module', 'electron', '-y'], false)
 })

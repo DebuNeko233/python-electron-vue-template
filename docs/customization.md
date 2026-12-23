@@ -39,3 +39,16 @@ pnpm configure --product "星河工具 Pro" --version 1.2.0 --width 1280 --heigh
 | `--width`、`--height` | 应用初始窗口宽度 800–8192，高度 600–8192，写入 `src/shared/app-config.json` |
 
 修改显示名可能改变 Electron 用户数据目录。配置工具不迁移已有数据。更改前记录[原数据目录](logging.md)，上线前验证升级路径。切换 Python 或增加原生依赖请看[依赖管理](dependencies.md)。
+
+## 更新已有项目的两个运行时
+
+使用含 `framework.json` 的生成项目。先保存业务改动并关闭项目进程，在**新版模板仓库**根目录执行第一条命令预览版本与文件清单。确认后运行第二条命令。
+
+```powershell
+node scripts/project.mjs upgrade ../orbit-desk
+node scripts/project.mjs upgrade ../orbit-desk --yes
+```
+
+默认同时更新两个包。若只需更新一个包，在预览与执行命令中都加上 `--module python` 或 `--module electron`。脚手架按 `framework.json` 核对所选包的文件摘要，检查同一主次版本内的兼容更新。若运行时有本地修改、清单缺失、需要降级或跨版本迁移，先手动对比并合并。不要改写摘要绕过检查。
+
+更新只替换 `packages/` 下所选的运行时和清单。原文件备份在项目同级的 `项目名-runtimes-随机后缀` 目录。业务代码和项目脚本保持原样。回到生成项目运行 `pnpm install`、`pnpm run setup` 和 `pnpm check`，重新验证桌面启动与打包。

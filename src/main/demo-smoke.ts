@@ -3,6 +3,7 @@ import type { BrowserWindow } from 'electron'
 
 export async function checkDemo(browser: BrowserWindow): Promise<void> {
   await browser.webContents.executeJavaScript(`(async () => {
+    if ((await window.desktop.backend.state()).accounts) return
     const echo = await window.desktop.backend.request('POST', '/api/echo', { message: 'Electron smoke test' })
     if (echo?.message !== 'Electron smoke test') throw new Error('Python HTTP echo mismatch')
 
@@ -17,9 +18,14 @@ export async function checkDemo(browser: BrowserWindow): Promise<void> {
       throw new Error(failure)
     }
 
+    await waitFor(() => document.querySelectorAll('aside nav button').length === 4, 'Sidebar missing')
     const buttons = [...document.querySelectorAll('aside nav button')]
-    const expected = ['应用概览', 'HTTP 示例', '实时任务', 'IPC 示例']
-    if (buttons.length !== expected.length) throw new Error('Expected four sidebar buttons')
+    const expected = buttons.map(button => {
+      const label = button.cloneNode(true)
+      label.querySelector('[aria-hidden]')?.remove()
+      return label.textContent.trim()
+    })
+    if (new Set(expected).size !== 4 || expected.includes('')) throw new Error('Invalid sidebar labels')
 
     async function navigate(index) {
       buttons[index].click()

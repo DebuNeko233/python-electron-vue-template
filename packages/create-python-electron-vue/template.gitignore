@@ -17,3 +17,9 @@ backend/.pytest_cache/
 # This starter resolves compatible dependencies from version ranges.
 pnpm-lock.yaml
 backend/uv.lock
+packages/create-python-electron-vue/template/
+
+.desktop-build.lock
+packages/python-desktop-runtime/uv.lock
+packages/python-desktop-runtime/.venv/
+packages/python-desktop-runtime/.pytest_cache/

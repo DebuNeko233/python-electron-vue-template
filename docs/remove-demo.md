@@ -38,17 +38,17 @@ pnpm dev
 
 | 位置 | 可以移除或替换 | 应保留 |
 | --- | --- | --- |
-| `src/renderer/src/App.vue` | 将 `Workspace` 的导入从 `./demo/Workspace.vue` 改为 `./views/HomeView.vue`，再移出 `src/renderer/src/demo/` 中的示例文件 | `useBackendConnection` 和连接失败时的重试入口 |
-| `backend/src/sample_backend/main.py` | 移除 `demo_router` 的导入和 `app.include_router(demo_router)`，再移出 `api/demo.py`、`services/demo_jobs.py` | 应用工厂、事件中心、健康检查、WebSocket、会话鉴权和内部停机 |
+| `src/renderer/src/App.vue` | 将 `Workspace` 的导入从 `./demo/Workspace.vue` 改为 `./views/HomeView.vue`，再移出 `src/renderer/src/demo/` 中的示例文件 | `useBackendConnection`、`RuntimeBar`、重试、设置和登录入口 |
+| `backend/src/sample_backend/main.py` | 移除 `demo_router` 的导入和 `app.include_router(demo_router)`，再移出 `api/demo.py`、`services/demo_jobs.py` | `create_desktop_app`、项目标识和业务路由注册 |
 | `src/main/packaged-smoke.ts` | 删除 `checkDemo` 导入和调用，再移出 `src/main/demo-smoke.ts` | Vue 挂载、IPC、健康检查、日志和进程退出检查 |
 | `backend/tests/` | 随示例移出 `test_demo.py`、`test_jobs.py`，补回自己的业务测试 | 其余通用测试和 `scripts/tests/` |
 | 仅限生成的示例项目 | 清理完成后删除 `package.json` 的 `scripts.demo:remove` 和 `scripts/remove-demo.mjs`、`scripts/demo-files.json`、`scripts/lib/demo-preset.mjs` | 配置、开发、测试、打包和运行时校验脚本 |
 
-`src/preload`、`src/shared`、`src/main/backend-manager.ts`、`src/main/event-stream.ts` 和后端 `__main__.py` 承担进程与通信职责。若业务不需要某项桌面权限，应在 Vue 调用、共享类型、Preload、Main 四处同步收窄，并补测试。
+保留 `src/preload`、`src/shared`、`src/main/index.ts`、后端 `__main__.py`、`framework.json` 和 `packages/` 下的两个运行时。若业务不需要某项桌面权限，在 [Main 入口](../src/main/index.ts) 从对应窗口的 `permissions` 移除，清理 Vue 调用并补测试。
 
 ## 验收和恢复
 
-1. `pnpm check` 通过。启动后看到自己的首页和 `Python ready`，开发端 [FastAPI 文档](http://127.0.0.1:8765/docs) 中不再出现回显和任务路由。
-2. 停止开发服务。在 Windows 上执行 `pnpm build`，验证成品能打开、执行业务操作并正常退出。仅运行 `pnpm build:plain` 无法覆盖原生编译。
+1. `pnpm check` 通过。启动后看到自己的首页、“HTTP 就绪”和“WebSocket 在线”。默认开发配置下查看 [FastAPI 文档](http://127.0.0.1:8765/docs)，确认不再出现回显和任务路由。启用账号后先登录，并用后端测试核对路由。
+2. 停止开发服务。在目标平台执行 `pnpm build`，验证成品能打开、执行业务操作并正常退出。仅运行 `pnpm build:plain` 无法覆盖原生编译。
 3. 需要恢复时，停止进程，比较备份和当前目录，按原相对路径恢复所需文件。若清理后有新改动，手动合并三个入口和 `package.json`。备份只含本次操作涉及的文件，不能独立运行。
 4. **新首页、业务测试和成品验证都通过，且确认不再需要旧代码后**，才可删除这次备份。`pnpm clean` 只清构建产物，和示例清理是两件事。

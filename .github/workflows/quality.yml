@@ -84,7 +84,7 @@ jobs:
           if-no-files-found: error
           compression-level: 3
 
-  # Linux 只校验跨平台源码、Node 辅助工具和 Python 单测；不打 Windows 包。
+  # Linux 校验源码、脚本及 Python 兼容性。
   test-linux:
     runs-on: ubuntu-latest
     steps:
@@ -100,8 +100,38 @@ jobs:
       - run: uv sync --project backend --group dev
       - run: uv run --project backend pytest -q
       - name: Verify TestClient on Python 3.10 with the compatible httpx2 branch
-        run: uv run --isolated --project backend --python 3.10 --group dev pytest -q backend/tests
+        run: uv run --isolated --project backend --python 3.10 --group dev pytest -q backend/tests packages/python-desktop-runtime/tests
       - run: pnpm test:scripts
       - run: uv run --project backend python -IB -m unittest discover -s scripts/tests
       - run: pnpm typecheck
       - run: pnpm exec electron-vite build
+
+  native-release:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: '0.13.15'
+      - run: corepack enable
+      - run: pnpm install --no-lockfile
+      - name: Build and smoke-test a local installer without publishing
+        run: pnpm build:release
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ runner.os }}-${{ runner.arch }}
+          path: |
+            dist/installers/*.AppImage
+            dist/installers/*.dmg
+            dist/installers/*.zip
+          if-no-files-found: error
+          compression-level: 0

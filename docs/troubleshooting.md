@@ -7,7 +7,7 @@
 | 现象 | 下一步 |
 | --- | --- |
 | 创建时提示目录非空 | 选用新目录或空目录。要改已有项目，在其根目录运行 `pnpm project:info` 检查当前配置，再运行 `pnpm configure` |
-| 生成后的窗口只有标题和 Python 状态 | `minimal` 预设只保留基础页面与连接状态。看到 `Python ready` 即可开始开发。需要示例时用 `demo` 在另一个目录创建项目 |
+| 生成后的窗口只有标题和连接状态 | `minimal` 预设只保留基础页面与连接状态。看到“HTTP 就绪”和“WebSocket 在线”即可开始开发。需要示例时用 `demo` 在另一个目录创建项目 |
 | 修改显示名后找不到旧数据 | 应用名称可能改变 Electron 的用户数据目录。配置命令不迁移数据。先核对原显示名与[数据目录](logging.md)，不要删除原目录 |
 | `pnpm dev` 没有打开两个终端 | 在 Windows 尝试 `pnpm dev:combined` 查看第一条错误。也可[手动启动两端](manual-start.md)，区分启动器错误和应用错误 |
 | `Electron uninstall` 或打不开窗口 | 在根目录依次执行 `pnpm install`、`pnpm electron:setup`、`pnpm dev:frontend`。下载失败时检查 GitHub Releases 或代理设置 |
@@ -21,11 +21,11 @@
 
 ```powershell
 Get-NetTCPConnection -State Listen -LocalPort 8765 -ErrorAction SilentlyContinue
-(Invoke-RestMethod http://127.0.0.1:8765/api/health).status
+Invoke-RestMethod http://127.0.0.1:8765/api/health | Select-Object status,project,protocol,version,accounts
 ```
 
 - **没有监听进程**。检查 Python 终端的第一条异常。若后端尚未启动，回到项目根目录运行 `pnpm dev:backend`。
-- **已有监听进程但返回内容不符**。用 `OwningProcess` 核对进程，查看 [API 文档](http://127.0.0.1:8765/docs) 确认是否为当前项目。两个项目可能都返回 `ready`。先在旧项目终端正常停止服务，再启动当前项目。
+- **已有监听进程但返回内容不符**。对照 `project=sample_backend`、`protocol=1` 以及非空版本号。若多个项目共用相同的 Python 模块名，还要用 `OwningProcess` 核对进程。先在旧项目终端正常停止服务，再启动当前项目。
 - **当前后端返回 `ready`**。在 Electron 窗口点击“重新连接”。若只打开了 Vite 网页，改用 `pnpm dev:frontend` 打开桌面窗口。
 
 开发时关闭单独启动的 Electron 后，Python 仍在运行是正常行为。在后端终端按 `Ctrl+C` 停止它。
@@ -39,6 +39,8 @@ Get-NetTCPConnection -State Listen -LocalPort 8765 -ErrorAction SilentlyContinue
 | `Request too large` | 检查序列化后的 JSON 是否超过 65,536 个字符。大文件通过专用业务接口处理 |
 | `pnpm demo:remove` 提示文件已修改 | 先核对提示中的文件是否已加入业务代码。保留改动，手动拆分业务与示例，避免直接覆盖文件或改写校验值 |
 | 删除示例后出现 404 或导入错误 | 检查页面引用、FastAPI 路由注册和测试是否仍调用旧示例。保留 `GET /api/health`，然后运行 `pnpm check` 和 `pnpm dev` |
+| HTTP 就绪但 WebSocket 离线 | `accounts=true` 时先登录。已登录则检查首条 `system.connected` 中的项目标识、协议版本和心跳。连接恢复后重新查询状态 |
+| 登录受限或桌面按钮不可用 | 账号连续验证失败后等待 30 秒再试。按[账号说明](../backend/README.md)核对授权，打开日志和选择文件分别需要 `desktop.logs`、`desktop.files` |
 | 实时更新丢失或重复 | 检查事件名、订阅和组件卸载时的取消订阅。WebSocket 不重放历史，重连后通过 HTTP 查询最新状态 |
 
 先用[通信协议](communication.md)对照请求和响应，避免通过关闭 IPC 校验或让 Vue 直接连接 Python 来绕过错误。

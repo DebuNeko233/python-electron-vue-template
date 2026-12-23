@@ -7,3 +7,7 @@ allowBuilds:
 
 # Template mode: resolve from package.json ranges; do not read/create a lockfile.
 lockfile: false
+
+# 本地运行时直接链接源码。切换到注册表版本时一并移除此覆盖。
+overrides:
+  electron-python-runtime: link:packages/electron-python-runtime

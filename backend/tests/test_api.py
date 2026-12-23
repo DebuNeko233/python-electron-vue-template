@@ -4,14 +4,19 @@ import pytest
 from fastapi import WebSocketDisconnect
 from fastapi.testclient import TestClient
 
-from sample_backend.main import app
+from sample_backend.main import create_app
+
+app = create_app()
 
 
 def test_health():
     with TestClient(app) as client:
         response = client.get("/api/health")
         assert response.status_code == 200
-        assert response.json()["status"] == "ready"
+        assert response.json() == {
+            "status": "ready", "version": app.version, "protocol": 1,
+            "project": "sample_backend", "accounts": False,
+        }
 
 
 def test_private_shutdown_is_restricted():

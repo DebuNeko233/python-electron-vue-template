@@ -54,10 +54,12 @@ switch (command) {
   }
   case 'run':
     // 使用包入口 -m 以保留 from .api 等相对导入所需的包上下文。
-    run(['run', 'python', '-m', 'sample_backend', '--dev'])
+    run(['run', 'python', '-m', 'sample_backend', '--dev'], {
+      env: { ...process.env, APP_RESOURCE_DIR: path.join(root, 'assets') },
+    })
     break
   case 'test':
-    run(['run', '--group', 'dev', 'pytest', '-q'])
+    run(['run', '--group', 'dev', 'pytest', '-q', 'tests', '../packages/python-desktop-runtime/tests'])
     break
   case 'info':
     run(['run', 'python', '-c', 'import sys; print(sys.executable); print(sys.version)'])

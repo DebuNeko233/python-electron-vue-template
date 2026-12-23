@@ -4,11 +4,12 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { setTimeout as pause } from 'node:timers/promises'
 import { app } from 'electron'
-import type { BackendStatus } from '../shared/bridge'
+import type { BackendState, BackendStatus } from './bridge'
 
 // 就绪文件由 Python 原子写入；pid/session_id 防止误连到其他本机服务。
 interface ReadyMessage { port: number; pid: number; session_id: string }
 interface Manifest { python: string }
+class WrongProject extends Error { constructor() { super('Python project or protocol mismatch') } }
 
 function exited(child: ChildProcess): boolean {
   return child.exitCode !== null || child.signalCode !== null
@@ -44,23 +45,93 @@ export class BackendManager {
   private currentStatus: BackendStatus = 'starting'
   private latestError = ''
 
-  constructor(private readonly notify: (status: BackendStatus) => void) {}
+  private websocket: BackendState['websocket'] = 'offline'
+  private accounts = false
+  private account: string | null = null
+  private userToken = ''
+  private permissions: string[] = []
+  private identity = new AbortController()
+
+  constructor(
+    readonly project: string,
+    private readonly notify: (state: BackendState) => void,
+  ) {
+    if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(project)) throw new Error('Invalid Python module')
+  }
 
   get status(): BackendStatus { return this.currentStatus }
   get diagnostic(): string { return this.latestError }
-  get token(): string { return this.sessionToken }
   get ownedPid(): number | null { return this.child?.pid ?? null }
-
-  connected(): void { if (!this.stopping && this.endpoint) this.change('ready') }
-  disconnected(): void {
-    if (!app.isPackaged && !this.stopping) this.change('offline')
-  }
   get baseUrl(): string | null { return this.stopping ? null : this.endpoint || null }
+  get canStream(): boolean {
+    return this.currentStatus === 'ready' && (!this.accounts || !!this.userToken)
+  }
+
+  get state(): BackendState {
+    const status = this.status
+    return {
+      status,
+      process: !app.isPackaged ? 'external' :
+        status === 'failed' ? 'failed' : status === 'stopping' ? 'stopping' :
+          status === 'starting' ? 'starting' : this.child ? 'running' : 'stopped',
+      http: status === 'ready' ? 'ready' : status === 'starting' ? 'checking' : 'offline',
+      websocket: this.websocket,
+      accounts: this.accounts,
+      account: this.account,
+      permissions: this.permissions.slice(),
+    }
+  }
+
+  setStream(status: BackendState['websocket']): void {
+    if (this.websocket === status) return
+    this.websocket = status
+    this.notify(this.state)
+  }
 
   private change(status: BackendStatus): void {
     if (status === 'ready') this.latestError = ''
+    if (status === 'failed' || status === 'stopping') this.websocket = 'offline'
     this.currentStatus = status
-    this.notify(status)
+    this.notify(this.state)
+  }
+
+  // 用户会话仅限主进程。换人时同时作废旧用户仍在途的请求。
+  private setAccount(account: string | null, token = '', permissions: string[] = []): void {
+    this.identity.abort()
+    this.identity = new AbortController()
+    this.account = account
+    this.userToken = token
+    this.permissions = permissions
+    this.websocket = 'offline'
+    this.notify(this.state)
+  }
+
+  expireAccount(): void {
+    if (this.account) this.setAccount(null)
+  }
+
+  async requireDesktopGrant(
+    grant: 'desktop.logs' | 'desktop.files',
+    scope = AbortSignal.any([this.session.signal, this.identity.signal]),
+  ): Promise<AbortSignal> {
+    scope.throwIfAborted()
+    if (this.status !== 'ready') throw new Error('Desktop permission denied')
+    if (this.accounts) {
+      if (!this.account || !this.permissions.includes(grant)) throw new Error('Desktop permission denied')
+      // 事件流可能已中断，不能只依赖 WS 的过期通知或登录时缓存的权限。
+      const profile = await this.request('GET', '/api/accounts/me') as Record<string, unknown>
+      scope.throwIfAborted()
+      if (profile?.username !== this.account || !Array.isArray(profile.permissions) ||
+          !profile.permissions.includes(grant)) throw new Error('Desktop permission denied')
+    }
+    return scope
+  }
+
+  headers(includeUser = true): Record<string, string> {
+    const headers: Record<string, string> = { 'x-desktop-project': this.project }
+    if (this.sessionToken) headers['x-session-token'] = this.sessionToken
+    if (includeUser && this.userToken) headers['x-user-token'] = this.userToken
+    return headers
   }
 
   // 不信任清单中的路径：必须解析到随应用分发的 backend 目录内部。
@@ -88,30 +159,8 @@ export class BackendManager {
     return pending
   }
 
-  private async startBackend(signal: AbortSignal): Promise<void> {
-    // 开发时 Python 由单独终端拥有；Electron 只能连接，绝不能代替用户管理它。
-    if (!app.isPackaged) {
-      this.endpoint = 'http://127.0.0.1:8765'
-      try {
-        await this.health()
-        if (!signal.aborted) this.change('ready')
-      } catch {
-        if (signal.aborted) return
-        this.latestError = 'Python 开发服务尚未连接。请运行 pnpm dev:backend。'
-        this.change('offline')
-      }
-      return
-    }
-    if (this.child) return
-    this.change('starting')
-    let python: string
-    try {
-      python = this.packagedPython()
-    } catch (error) {
-      this.latestError = String(error)
-      this.change('failed')
-      throw error
-    }
+  private spawnBackend(): { child: ChildProcess; sessionId: string } {
+    const python = this.packagedPython()
     // 每次启动生成新的会话/控制令牌，前者用于 API，后者仅用于停机。
     const sessionId = randomUUID()
     const startupDirectory = path.join(app.getPath('userData'), 'startup')
@@ -121,7 +170,7 @@ export class BackendManager {
     this.controlToken = randomBytes(32).toString('hex')
 
     // -I 禁用用户级包路径；APP_PARENT_PID 使 Python 能察觉 Electron 意外退出。
-    const child = spawn(python, ['-IB', '-m', 'sample_backend'], {
+    const child = spawn(python, ['-IB', '-m', this.project], {
       cwd: path.dirname(python),
       windowsHide: true,
       stdio: ['ignore', 'ignore', 'pipe'],
@@ -133,9 +182,38 @@ export class BackendManager {
         APP_CONTROL_TOKEN: this.controlToken,
         APP_READY_FILE: this.readyFile,
         APP_DATA_DIR: path.join(app.getPath('userData'), 'data'),
+        APP_RESOURCE_DIR: path.join(process.resourcesPath, 'backend', 'assets'),
         PYTHONNOUSERSITE: '1',
       },
     })
+    return { child, sessionId }
+  }
+
+  private async startBackend(signal: AbortSignal): Promise<void> {
+    // 开发时 Python 由单独终端拥有；Electron 只能连接，绝不能代替用户管理它。
+    if (!app.isPackaged) {
+      this.endpoint = 'http://127.0.0.1:8765'
+      await this.recheck()
+      return
+    }
+    if (this.child) return
+    this.change('starting')
+    let child: ChildProcess
+    let sessionId: string
+    try {
+      const launched = this.spawnBackend()
+      child = launched.child
+      sessionId = launched.sessionId
+    } catch (error) {
+      // 目录不可写、清单错误和同步 spawn 失败时也必须退出 starting 并允许重试。
+      const code = (error as NodeJS.ErrnoException).code
+      this.latestError = 'Python startup failed: ' + (code ?? 'check backend manifest and data directory')
+      this.sessionToken = ''
+      this.controlToken = ''
+      this.removeReadyFile()
+      this.change('failed')
+      throw new Error(this.latestError, { cause: error })
+    }
     this.child = child
     // 只提取常见导入错误类别，避免把原始 stderr 中的路径或会话信息交给页面和日志。
     let startupError = ''
@@ -157,6 +235,7 @@ export class BackendManager {
       this.endpoint = ''
       if (this.currentStatus !== 'starting') {
         this.session.abort()
+        this.expireAccount()
         this.latestError = failure.message
         console.error(this.latestError)
         this.change('failed')
@@ -206,13 +285,47 @@ export class BackendManager {
     }
   }
 
+  // 每轮重连都重新验证开发端口上的应用身份。响应状态码不能证明项目身份。
+  async recheck(): Promise<boolean> {
+    const signal = this.session.signal
+    if (!this.baseUrl || signal.aborted) return false
+    try {
+      const previousMode = this.accounts
+      await this.health()
+      if (signal.aborted) return false
+      if (this.status !== 'ready' || this.accounts !== previousMode) this.change('ready')
+      return true
+    } catch (error) {
+      if (signal.aborted) return false
+      this.disconnect(error)
+      return false
+    }
+  }
+
+  private disconnect(error: unknown): void {
+    this.latestError = error instanceof WrongProject
+      ? '后端身份不匹配。请确认当前端口运行的是本项目的 Python 服务。'
+      : '无法连接 Python 服务。请检查后端是否启动。'
+    this.change('offline')
+    this.expireAccount()
+  }
+
   private async health(): Promise<void> {
+    const signal = AbortSignal.any([this.session.signal, AbortSignal.timeout(2_000)])
     const response = await fetch(this.endpoint + '/api/health', {
-      headers: this.sessionToken ? { 'x-session-token': this.sessionToken } : {},
-      signal: AbortSignal.any([this.session.signal, AbortSignal.timeout(2_000)]),
+      headers: this.headers(false), signal, redirect: 'error',
     })
-    await response.body?.cancel()
-    if (!response.ok) throw new Error('Python health check failed: ' + response.status)
+    if (!response.ok) {
+      await response.body?.cancel()
+      if (response.status === 401) throw new WrongProject()
+      throw new Error('Python health check failed: ' + response.status)
+    }
+    const data = await response.json().catch(() => null) as Record<string, unknown> | null
+    signal.throwIfAborted()
+    if (data?.status !== 'ready' || data.project !== this.project || data.protocol !== 1 ||
+        typeof data.version !== 'string' || !data.version) throw new WrongProject()
+    this.accounts = data.accounts === true
+    if (!this.accounts && this.account) this.setAccount(null)
   }
 
   async request(method: 'GET' | 'POST', apiPath: string, body?: unknown): Promise<unknown> {
@@ -228,20 +341,51 @@ export class BackendManager {
     if (session.aborted || this.stopping || this.status !== 'ready') {
       throw new Error('Python backend is not ready: ' + (this.latestError || this.status))
     }
-    const signal = AbortSignal.any([session, AbortSignal.timeout(15_000)])
-    const response = await fetch(this.endpoint + apiPath, {
-      method,
-      headers: {
-        ...(this.sessionToken ? { 'x-session-token': this.sessionToken } : {}),
-        ...(json === undefined ? {} : { 'content-type': 'application/json' }),
-      },
-      body: json,
-      signal,
-    })
-    const result: unknown = await response.json().catch(() => null)
+    const login = method === 'POST' && apiPath === '/api/accounts/login'
+    const logout = method === 'POST' && apiPath === '/api/accounts/logout'
+    if (login) {
+      if (this.account) throw new Error('Logout required before changing account')
+      // 登录页没有 WS。提交口令前再次确认当前端口仍然属于同一项目、协议和账号模式。
+      const identity = this.identity.signal
+      if (!await this.recheck() || !this.accounts || session.aborted || identity.aborted) {
+        throw new Error('Account login unavailable')
+      }
+    }
+    const headers = this.headers()
+    // 注销时先清理本地会话。旧 WS 的关闭通知不会反向打断注销请求或影响新账号。
+    if (logout) this.setAccount(null)
+    const signal = AbortSignal.any([session, this.identity.signal, AbortSignal.timeout(15_000)])
+    if (json !== undefined) headers['content-type'] = 'application/json'
+    const identity = this.identity.signal
+    let response: Response
+    try {
+      response = await fetch(this.endpoint + apiPath, {
+        method, signal, redirect: 'error', headers, body: json,
+      })
+    } catch (error) {
+      if (login && !session.aborted && !identity.aborted) this.disconnect(error)
+      throw error
+    }
+    const result = await response.json().catch(() => undefined)
+    const fields = result && typeof result === 'object' ? result as Record<string, unknown> : {}
     // 即使重连恰好发生在解析响应期间，也不能把旧会话结果交给新页面。
     signal.throwIfAborted()
-    if (!response.ok) throw new Error('Python API ' + response.status + ': ' + JSON.stringify(result))
+    if (!response.ok) {
+      if (response.status === 401 && fields.detail === 'LOGIN_REQUIRED') this.setAccount(null)
+      // 不向界面转发校验回显中的口令或用户输入，仅保留业务错误码。
+      const code = typeof fields.detail === 'string' && /^[A-Z_]{1,64}$/.test(fields.detail) ? fields.detail : 'FAILED'
+      throw new Error('Python API ' + response.status + ': ' + code)
+    }
+    if (login) {
+      if (!this.accounts || typeof fields.username !== 'string' || !fields.username ||
+          typeof fields.token !== 'string' || !fields.token ||
+          !Array.isArray(fields.permissions) || !fields.permissions.every(p => typeof p === 'string')) {
+        throw new Error('Invalid login response')
+      }
+      this.setAccount(fields.username, fields.token, fields.permissions)
+      return { username: fields.username, permissions: fields.permissions.slice() }
+    }
+    if (result === undefined && response.status !== 204) throw new Error('Invalid Python JSON response')
     return result
   }
 
@@ -258,6 +402,7 @@ export class BackendManager {
 
   private async stopBackend(): Promise<void> {
     this.change('stopping')
+    this.expireAccount()
     const child = this.child
     try {
       if (child?.pid && !exited(child)) {
@@ -265,7 +410,7 @@ export class BackendManager {
         if (this.endpoint && this.controlToken) {
           try {
             const response = await fetch(this.endpoint + '/internal/shutdown', {
-              method: 'POST',
+              method: 'POST', redirect: 'error',
               headers: { 'x-control-token': this.controlToken },
               signal: AbortSignal.timeout(1_500),
             })

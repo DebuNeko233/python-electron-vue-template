@@ -84,6 +84,8 @@ export function settings(files, config, create) {
     pkg.description = name + ' desktop application'
     delete pkg.bin
     delete pkg.scripts['create:app']
+    delete pkg.scripts['pack:cli']
+    delete pkg.scripts['framework:upgrade']
   }
   pkg.version = version
   const app = JSON.parse(files.get(appFile))

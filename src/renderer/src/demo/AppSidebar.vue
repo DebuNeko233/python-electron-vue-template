@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { demo } from './messages'
 import appConfig from '../../../shared/app-config.json'
 import { navigationItems, type PageId } from './navigation'
 
@@ -12,7 +13,7 @@ const emit = defineEmits<{ navigate: [page: PageId] }>()
       <span class="logo">{{ Array.from(appConfig.productName)[0] }}</span>
       <span class="product" :title="appConfig.productName">{{ appConfig.productName }}</span>
     </div>
-    <nav aria-label="示例页面">
+    <nav :aria-label="demo('pages')">
       <button
         v-for="item in navigationItems"
         :key="item.id"
@@ -23,9 +24,9 @@ const emit = defineEmits<{ navigate: [page: PageId] }>()
         @click="emit('navigate', item.id)"
       >
         <span class="nav-symbol" aria-hidden="true">{{ item.icon }}</span>
-        {{ item.label }}
+        {{ demo(item.id) }}
       </button>
     </nav>
-    <div class="sidebar-note">Python + Electron + Vue<br />通用桌面应用模板</div>
+    <div class="sidebar-note">Python + Electron + Vue<br />{{ demo('starter') }}</div>
   </aside>
 </template>

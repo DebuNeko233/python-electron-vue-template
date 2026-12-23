@@ -4,12 +4,12 @@ import os
 from pathlib import Path
 
 
-def data_directory() -> Path:
+def data_directory(default: Path) -> Path:
     # 打包版日志与数据存放在 userData，而非随程序分发的 resources。
     configured = os.environ.get("APP_DATA_DIR")
     if configured:
         return Path(configured).expanduser().resolve()
-    return (Path.home() / ".python-electron-vue-sample").resolve()
+    return default.expanduser().resolve()
 
 
 def session_token() -> str:

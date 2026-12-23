@@ -1,7 +1,10 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { read, readProject, settings } from './project.mjs'
-import { demoChanges, digest } from './demo-preset.mjs'
+import { asset, manifest, source as template } from './source.mjs'
+import { inventory } from './upgrade.mjs'
+export { upgrade } from './upgrade.mjs'
+const { read, readProject, settings } = await import(new URL('scripts/lib/project.mjs', template))
+const { demoChanges, digest } = await import(new URL('scripts/lib/demo-preset.mjs', template))
 
 export function checkDestination(target) {
   const existing = fs.lstatSync(target, { throwIfNoEntry: false })
@@ -14,15 +17,18 @@ export function checkDestination(target) {
 export function createProject(source, target, config, dryRun, preset) {
   // 提问期间目标目录可能被另一进程写入，开始创建前重新核对。
   const existing = checkDestination(target)
-  const manifest = JSON.parse(read(source, 'scripts/lib/template-files.json'))
   const { files } = readProject(source)
   const output = settings(files, config, true)
   // npm 打包会过滤 .gitignore，使用单独的模板副本。
-  output.set('.gitignore', read(source, 'scripts/lib/template.gitignore'))
+  output.set('.gitignore', asset('template.gitignore'))
   const { name, backend } = config
   // 仅在创建时改写模板的固定标识符，涵盖源码、测试、CI、Nuitka 和文档。
   for (const file of manifest) {
     if (output.has(file)) continue
+    if (file.startsWith('packages/')) {
+      output.set(file, read(source, file))
+      continue
+    }
     const text = read(source, file)
       .replaceAll('sample_backend', backend)
       .replaceAll('sample-backend', backend.replaceAll('_', '-'))
@@ -47,9 +53,10 @@ export function createProject(source, target, config, dryRun, preset) {
       output.set(file, read(source, file))
     }
   } else throw new Error('未知项目类型')
-  output.set('README.md', read(source, 'scripts/lib/project-readme.md')
+  output.set('README.md', asset('project-readme.md')
     .replaceAll('{{name}}', name).replaceAll('{{backend}}', backend))
   output.set('CHANGELOG.md', '# 更新日志\n\n## Unreleased\n')
+  output.set('framework.json', inventory(output))
   if (dryRun) return
   // 独占创建，不删除已有目录。失败时只回收本次成功创建的文件。
   const created = []

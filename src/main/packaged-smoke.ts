@@ -1,8 +1,9 @@
 /** 打包后的真实进程测试。基础检查独立于示例页面和业务 API。 */
 import { app, type BrowserWindow } from 'electron'
 import fs from 'node:fs'
+import { setTimeout as pause } from 'node:timers/promises'
 import path from 'node:path'
-import type { BackendManager } from './backend-manager'
+import type { BackendManager } from 'electron-python-runtime/main'
 import { checkDemo } from './demo-smoke'
 
 export async function runPackagedSmokeTest(
@@ -11,6 +12,7 @@ export async function runPackagedSmokeTest(
 ): Promise<void> {
   let exitCode = 1
   let pythonPid: number | null = null
+  let browser: BrowserWindow | undefined
   let failure = ''
   try {
     if (!app.isPackaged) throw new Error('Packaged smoke test requires a release build')
@@ -23,7 +25,7 @@ export async function runPackagedSmokeTest(
     if (backend.status !== 'ready') throw new Error('Python did not report READY')
     if (health.status !== 'ready') throw new Error('Python health check failed')
     // 同一条健康检查再从页面调用，覆盖 Vue 启动、Preload 和 IPC 主窗口授权。
-    const browser = createHiddenWindow()
+    browser = createHiddenWindow()
     await browser.webContents.executeJavaScript(`(async () => {
       if (!document.querySelector('#app[data-v-app]')?.hasChildNodes()) {
         throw new Error('Vue application did not mount')
@@ -32,6 +34,16 @@ export async function runPackagedSmokeTest(
       if (health?.status !== 'ready') throw new Error('Renderer health check failed')
       await window.desktop.logging.write('info', 'SmokeTest', 'Renderer log IPC roundtrip')
     })()`)
+    // 账号模式下不会生成测试账号，未登录时应保持事件连接关闭。
+    if (backend.state.accounts) {
+      if (backend.state.websocket !== 'offline') throw new Error('Unauthenticated stream opened')
+    } else {
+      const deadline = Date.now() + 8_000
+      while (backend.state.websocket !== 'connected') {
+        if (Date.now() > deadline) throw new Error('Packaged WebSocket handshake failed')
+        await pause(50)
+      }
+    }
     await checkDemo(browser)
     const electronLog = path.join(app.getPath('userData'), 'data', 'logs', 'electron.log')
     if (!fs.readFileSync(electronLog, 'utf8').includes('[renderer:SmokeTest] Renderer log IPC roundtrip')) {
@@ -43,6 +55,7 @@ export async function runPackagedSmokeTest(
     failure = String(error)
     console.error('Packaged Electron smoke test failed:', error)
   } finally {
+    browser?.destroy()
     await backend.stop()
     const report = process.env.APP_SMOKE_REPORT
     if (report) {

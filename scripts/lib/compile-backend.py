@@ -75,7 +75,20 @@ def audit_package(site):
     for name, content in entries.items():
         if (package / name).read_bytes() != content:
             raise RuntimeError('Unexpected launcher: ' + name)
-    # 模板只包含 Python 模块。如需额外资源，请在此明确列出允许的文件。
+    # 包内资源必须登记，且与业务项目中的原件一致。拒绝目录、源码和链接。
+    config = BUILD.parent / 'desktop-resources.json'
+    allowed = json.loads(config.read_text(encoding='utf-8'))['packageFiles'] if config.is_file() else []
+    source = BUILD.parent / 'backend/src' / PACKAGE
+    for name in allowed:
+        if (not name or any(not part or part.startswith('.') for part in name.split('/'))
+                or ':' in name or chr(92) in name or name in entries
+                or Path(name).suffix.lower() in {'.py', '.pyc', '.pyo', '.pyi', '.pfx', '.p12', '.key', '.pem'}):
+            raise RuntimeError('Invalid package resource')
+        actual, expected = package / name, source / name
+        if (actual.resolve() != actual or expected.resolve() != expected
+                or sha256(actual.read_bytes()).digest() != sha256(expected.read_bytes()).digest()):
+            raise RuntimeError('Package resource mismatch: ' + name)
+        entries[name] = None
     files = {p.relative_to(package).as_posix() for p in package.rglob('*') if p.is_file()}
     if files != entries.keys():
         raise RuntimeError(f'Invalid application payload: {sorted(files ^ entries.keys())}')

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { demo } from './messages'
 import { ref, watch } from 'vue'
 import { useBackendEvent } from '../composables/useBackendEvents'
 import { cancelDemoTask, getDemoTask, startDemoTask, type DemoTaskStatus } from './backend-api'
@@ -8,17 +9,9 @@ const props = defineProps<{ ready: boolean }>()
 const taskId = ref('')
 const progress = ref(0)
 const status = ref<DemoTaskStatus | 'idle' | 'missing'>('idle')
-const error = ref('')
+const error = ref(false)
 const busy = ref(false)
 let revision = 0
-
-const labels: Record<DemoTaskStatus | 'idle' | 'missing', string> = {
-  idle: '尚未开始',
-  running: '进行中',
-  completed: '已完成',
-  cancelled: '已取消',
-  missing: '旧任务不存在（后端可能已经重启）',
-}
 
 async function refresh(): Promise<void> {
   if (!taskId.value || !props.ready) return
@@ -27,13 +20,13 @@ async function refresh(): Promise<void> {
     const job = await getDemoTask(taskId.value)
     // 等 HTTP 返回时用户可能已开启另一个任务，旧请求不能覆盖新任务状态。
     if (current !== revision) return
-    error.value = ''
+    error.value = false
     status.value = job.status
     progress.value = job.progress
   } catch (caught) {
     if (current !== revision) return
     if (String(caught).includes('TASK_NOT_FOUND')) status.value = 'missing'
-    else error.value = '无法刷新任务进度，请检查后端连接。'
+    else error.value = true
   }
 }
 
@@ -65,7 +58,7 @@ useBackendEvent((message) => {
 async function start(): Promise<void> {
   if (!props.ready || busy.value || status.value === 'running') return
   busy.value = true
-  error.value = ''
+  error.value = false
   try {
     const result = await startDemoTask()
     revision++
@@ -73,8 +66,8 @@ async function start(): Promise<void> {
     status.value = 'running'
     progress.value = 0
     await refresh()
-  } catch (caught) {
-    error.value = String(caught)
+  } catch {
+    error.value = true
   } finally {
     busy.value = false
   }
@@ -83,15 +76,15 @@ async function start(): Promise<void> {
 async function cancel(): Promise<void> {
   if (!taskId.value || status.value !== 'running' || busy.value) return
   busy.value = true
-  error.value = ''
+  error.value = false
   try {
     const job = await cancelDemoTask(taskId.value)
     revision++
-    error.value = ''
+    error.value = false
     status.value = job.status
     progress.value = job.progress
-  } catch (caught) {
-    error.value = String(caught)
+  } catch {
+    error.value = true
   } finally {
     busy.value = false
   }
@@ -100,16 +93,16 @@ async function cancel(): Promise<void> {
 
 <template>
   <section id="tasks" class="card">
-    <div class="panel-heading"><h2>WebSocket 进度示例</h2><span>task.progress</span></div>
+    <div class="panel-heading"><h2>{{ demo('progressTitle') }}</h2><span>task.progress</span></div>
     <div class="progress-track"><div class="progress-fill" :style="{ width: progress + '%' }"></div></div>
     <div class="progress-row">
-      <span>进度 {{ progress }}% · {{ labels[status] }}</span>
+      <span>{{ demo('progress') }} {{ progress }}% · {{ demo(status) }}</span>
       <div class="task-buttons">
-        <button class="secondary" :disabled="!ready || busy || status === 'running'" @click="start">启动模拟任务</button>
-        <button class="secondary" :disabled="!ready || busy || status !== 'running'" @click="cancel">取消任务</button>
+        <button class="secondary" :disabled="!ready || busy || status === 'running'" @click="start">{{ demo('start') }}</button>
+        <button class="secondary" :disabled="!ready || busy || status !== 'running'" @click="cancel">{{ demo('cancel') }}</button>
       </div>
     </div>
     <p v-if="taskId" class="small wrap-text">Task ID: {{ taskId }}</p>
-    <p v-if="error" class="error">{{ error }}</p>
+    <p v-if="error" class="error">{{ demo('taskError') }}</p>
   </section>
 </template>

@@ -11,11 +11,14 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-if (process.platform !== 'win32') {
-  throw new Error('Run the packaged Electron smoke test on Windows')
-}
-
-const executable = path.resolve(process.argv[2] ?? 'dist/win-unpacked', appConfig.productName + '.exe')
+const mac = process.platform === 'darwin'
+const windows = process.platform === 'win32'
+const arch = process.arch === 'arm64' ? '-arm64' : ''
+const defaultFolder = windows ? 'win-unpacked' : mac ? 'mac' + arch : 'linux' + arch + '-unpacked'
+const dir = path.resolve(process.argv[2] ?? path.join('dist', defaultFolder))
+const executable = windows ? path.join(dir, appConfig.productName + '.exe') : mac
+  ? path.join(dir, appConfig.productName + '.app', 'Contents/MacOS', appConfig.productName)
+  : path.join(dir, JSON.parse(fs.readFileSync('package.json', 'utf8')).name)
 assert.ok(fs.existsSync(executable), 'Missing packaged application: ' + executable)
 
 const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'sample-electron-smoke-'))
@@ -23,7 +26,11 @@ const reportPath = path.join(folder, 'report.json')
 
 function launch() {
   return new Promise((resolve, reject) => {
-    const child = spawn(executable, ['--smoke-test', '--user-data-dir=' + path.join(folder, 'profile')], {
+    const args = ['--smoke-test', '--user-data-dir=' + path.join(folder, 'profile')]
+    if (process.platform === 'linux' && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY) {
+      args.push('--ozone-platform=headless', '--disable-gpu')
+    }
+    const child = spawn(executable, args, {
       windowsHide: true,
       stdio: 'ignore',
       env: { ...process.env, APP_SMOKE_REPORT: reportPath },
@@ -56,8 +63,9 @@ try {
   assert.ok(Number.isInteger(report.pythonPid) && report.pythonPid > 0)
 
   // Electron 正常退出后，它自己创建的 Python 必须被正确清理。
-  assert.equal(isWindowsPidAlive(report.pythonPid), false, 'A managed Python process was left running')
-  console.log('Packaged Electron smoke passed: launched Python, HTTP API, clean process exit')
+  if (windows) assert.equal(isWindowsPidAlive(report.pythonPid), false, 'A managed Python process was left running')
+  else assert.throws(() => process.kill(report.pythonPid, 0), { code: 'ESRCH' })
+  console.log('Packaged Electron smoke passed: launched Python, HTTP and event stream checks, clean process exit')
 } finally {
   fs.rmSync(folder, { force: true, recursive: true, maxRetries: 5, retryDelay: 200 })
 }

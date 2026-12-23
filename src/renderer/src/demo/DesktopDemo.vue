@@ -1,32 +1,35 @@
 <script setup lang="ts">
+import { demo } from './messages'
 import { ref } from 'vue'
-import { openLogDirectory, selectFile } from '../services/desktop'
-import type { LogTarget } from '../../../shared/bridge'
+import { t } from '../composables/usePreferences'
+import { allowsDesktop, openLogDirectory, selectFile } from '../services/desktop'
+import type { BackendState, LogTarget } from '../../../shared/bridge'
 import { createLogger } from '../services/logger'
 
-const selectedFile = ref('')
-const error = ref('')
+defineProps<{ state: BackendState }>()
+const selectedFile = ref<string | null>()
+const error = ref<'file' | 'logs'>()
 const log = createLogger('DesktopDemo')
 
 async function chooseFile(): Promise<void> {
-  error.value = ''
+  error.value = undefined
   try {
     const chosen = await selectFile()
-    selectedFile.value = chosen ?? '已取消选择'
+    selectedFile.value = chosen
     // 只记录操作结果，不写用户所选文件的完整路径。
     log.info(chosen === null ? 'File selection cancelled' : 'File selected')
-  } catch (caught) {
-    error.value = String(caught)
+  } catch {
+    error.value = 'file'
     log.warn('File picker failed')
   }
 }
 
 async function openLogs(target: LogTarget): Promise<void> {
-  error.value = ''
+  error.value = undefined
   try {
     await openLogDirectory(target)
-  } catch (caught) {
-    error.value = String(caught)
+  } catch {
+    error.value = 'logs'
     log.warn('Unable to open log directory')
   }
 }
@@ -34,14 +37,17 @@ async function openLogs(target: LogTarget): Promise<void> {
 
 <template>
   <section id="ipc" class="card">
-    <div class="panel-heading"><h2>Electron IPC 示例</h2><span>preload bridge</span></div>
-    <p class="description">文件选择由 Electron 主进程执行，Vue 不直接访问 Node.js。</p>
-    <button class="secondary" @click="chooseFile">选择文件</button>
-    <p class="small wrap-text">{{ selectedFile || '尚未选择文件' }}</p>
+    <div class="panel-heading"><h2>{{ demo('ipcTitle') }}</h2><span>preload bridge</span></div>
+    <p class="description">{{ demo('ipcDetails') }}</p>
+    <button class="secondary" :disabled="!allowsDesktop(state, 'desktop.files')" @click="chooseFile">{{ demo('choose') }}</button>
+    <p class="small wrap-text">{{ selectedFile ?? demo(selectedFile === null ? 'fileCancelled' : 'fileIdle') }}</p>
     <div class="task-buttons">
-      <button class="text-button" @click="openLogs('electron')">打开前端日志</button>
-      <button class="text-button" @click="openLogs('python')">打开后端日志</button>
+      <button class="text-button" :disabled="!allowsDesktop(state, 'desktop.logs')" @click="openLogs('electron')">{{ t('electronLogs') }}</button>
+      <button class="text-button" :disabled="!allowsDesktop(state, 'desktop.logs')" @click="openLogs('python')">{{ t('pythonLogs') }}</button>
     </div>
-    <p v-if="error" class="error">{{ error }}</p>
+    <p v-if="state.http === 'ready' && (!allowsDesktop(state, 'desktop.logs') || !allowsDesktop(state, 'desktop.files'))" class="small">
+      {{ demo('limitedAccess') }}
+    </p>
+    <p v-if="error" class="error">{{ error === 'file' ? demo('fileError') : t('logError') }}</p>
   </section>
 </template>

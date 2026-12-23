@@ -1,0 +1,25 @@
+[project]
+name = "python-desktop-runtime"
+version = "0.2.0"
+description = "Local FastAPI runtime and optional desktop services"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+  "fastapi>=0.115,<1",
+  "uvicorn[standard]>=0.30,<1",
+  "loguru>=0.7,<1",
+]
+
+[dependency-groups]
+dev = [
+    "httpx2>=2.14,<2.15; python_version < '3.11'",
+    "httpx2>=2.18.1,<2.19; python_version >= '3.11'",
+    "pytest>=8,<10",
+]
+
+[build-system]
+requires = ["hatchling>=1,<2"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/python_desktop_runtime"]

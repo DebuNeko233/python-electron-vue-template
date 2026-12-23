@@ -5,7 +5,7 @@
   "type": "module",
   "main": "./out/main/index.js",
   "bin": {
-    "create-python-electron-vue": "./scripts/project.mjs"
+    "create-python-electron-vue": "./packages/create-python-electron-vue/cli.mjs"
   },
   "scripts": {
     "create:app": "node scripts/project.mjs create",
@@ -27,7 +27,10 @@
     "build:plain": "node scripts/build.mjs --plain",
     "clean": "node scripts/clean.mjs",
     "electron:setup": "node scripts/ensure-electron.mjs",
-    "test:scripts": "node --test"
+    "test:scripts": "node --test",
+    "pack:cli": "node packages/create-python-electron-vue/pack.mjs",
+    "build:release": "node scripts/build.mjs --release",
+    "framework:upgrade": "node scripts/project.mjs upgrade"
   },
   "dependencies": {
     "vue": "^3.5.48",
@@ -41,8 +44,11 @@
     "@vitejs/plugin-vue": "^6.1.2",
     "electron": "^45.8.2",
     "electron-builder": "^26.18.0",
+    "electron-python-runtime": "file:packages/electron-python-runtime",
+    "electron-updater": "^6.8.11",
     "electron-vite": "^6.0.0",
     "javascript-obfuscator": "4.1.1",
+    "js-yaml": "^4.3.3",
     "resedit": "^3.1.1",
     "typescript": "^6.0.3",
     "vite": "^8.4.5",
@@ -51,5 +57,6 @@
   "engines": {
     "node": ">=22.12.0"
   },
-  "description": "Portable Electron + Vue + FastAPI starter with uv-managed Python"
+  "description": "Portable Electron + Vue + FastAPI starter with uv-managed Python",
+  "author": "Desktop App"
 }

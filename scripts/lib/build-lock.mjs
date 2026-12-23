@@ -1,12 +1,20 @@
 /** Windows 上两种构建共用 build/backend 与 out，清理也须遵守同一个互斥锁。 */
 import { createHash } from 'node:crypto'
 import { once } from 'node:events'
-import { realpathSync } from 'node:fs'
+import path from 'node:path'
+import { realpathSync, writeFileSync, unlinkSync } from 'node:fs'
 import { createServer } from 'node:net'
 
 export async function acquireBuildLock(root) {
-  // 构建仅支持 Windows。命名管道由系统在进程退出时释放，不留过期的锁文件。
-  if (process.platform !== 'win32') return () => {}
+  if (process.platform !== 'win32') {
+    const lock = path.join(root, '.desktop-build.lock')
+    try {
+      writeFileSync(lock, String(process.pid), { flag: 'wx' })
+    } catch (error) {
+      throw new Error('无法锁定构建目录。确认 build、build:plain、clean 等均已退出后再清理 .desktop-build.lock', { cause: error })
+    }
+    return () => unlinkSync(lock)
+  }
   const key = createHash('sha256').update(realpathSync.native(root).toLowerCase()).digest('hex')
   const server = createServer(socket => socket.destroy())
   try {

@@ -4,27 +4,41 @@ import asyncio
 import itertools
 import json
 from contextlib import suppress
-from typing import Any
+from typing import Any, NamedTuple
 
 from fastapi import WebSocket, WebSocketDisconnect
+
+from . import PROTOCOL_VERSION
+
+
+_MAX_FRAME_BYTES = 8 * 1024 * 1024
+_MAX_QUEUE_BYTES = 2 * _MAX_FRAME_BYTES
+
+
+class _Frame(NamedTuple):
+    payload: str | bytes
+    size: int
 
 
 class _Subscriber:
     """一个连接只有一个写入者，保证握手、事件和心跳不交错。"""
 
-    def __init__(self):
-        self.pending: asyncio.Queue[str | None] = asyncio.Queue(maxsize=64)
+    def __init__(self, token: str):
+        self.token = token
+        self.pending_bytes = 0
+        self.pending: asyncio.Queue[_Frame | None] = asyncio.Queue(maxsize=64)
         self.close_code: int | None = None
         self.closed = asyncio.Event()
 
-    def enqueue(self, message: str) -> None:
+    def enqueue(self, frame: _Frame) -> None:
         if self.close_code is not None:
             return
-        if self.pending.full():
+        if self.pending.full() or self.pending_bytes + frame.size > _MAX_QUEUE_BYTES:
             # 不丢弃中间状态后继续伪装在线。要求慢客户端重连并查询当前状态。
             self.stop(1013)
         else:
-            self.pending.put_nowait(message)
+            self.pending_bytes += frame.size
+            self.pending.put_nowait(frame)
 
     def stop(self, code: int) -> None:
         if self.close_code is not None:
@@ -35,13 +49,19 @@ class _Subscriber:
 
 
 class EventHub:
-    def __init__(self):
+    def __init__(self, project: str = ""):
+        self.project = project
         self._clients: set[_Subscriber] = set()
         self._sequence = itertools.count(1)
 
-    def _message(self, event: str, data: dict[str, Any]) -> str:
+    def _message(self, event: str, data: dict[str, Any]) -> _Frame:
         payload = {"event": event, "sequence": next(self._sequence), "data": data}
-        return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+        text = json.dumps(payload, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+        # 与 Main 的 WebSocket maxPayload 一致，按 UTF-8 字节数核算所有订阅者的积压量。
+        size = len(text.encode("utf-8"))
+        if size > _MAX_FRAME_BYTES:
+            raise ValueError("JSON frame exceeds 8 MiB")
+        return _Frame(text, size)
 
     async def publish(self, event: str, data: dict[str, Any]) -> None:
         if not self._clients:
@@ -50,6 +70,21 @@ class EventHub:
         message = self._message(event, data)
         for client in self._clients:
             client.enqueue(message)
+
+    async def publish_binary(self, data: bytes | bytearray | memoryview) -> None:
+        """每次广播一个独立 WebSocket 二进制帧，无 Base64 或 JSON 转换。"""
+        if not 0 < memoryview(data).nbytes <= _MAX_FRAME_BYTES:
+            raise ValueError("Binary frame must contain 1 to 8388608 bytes")
+        if self._clients:
+            snapshot = bytes(data)
+            frame = _Frame(snapshot, len(snapshot))
+            for client in self._clients:
+                client.enqueue(frame)
+
+    def disconnect(self, token: str) -> None:
+        for client in self._clients:
+            if client.token == token:
+                client.stop(4401)
 
     async def _receive(self, websocket: WebSocket, client: _Subscriber) -> None:
         try:
@@ -61,18 +96,26 @@ class EventHub:
         finally:
             client.stop(1000)
 
-    async def serve(self, websocket: WebSocket) -> None:
-        await websocket.accept()
-        client = _Subscriber()
-        client.enqueue(self._message("system.connected", {"message": "WebSocket connected"}))
+    async def serve(self, websocket: WebSocket, token: str = "", *, accepted: bool = False) -> None:
+        if not accepted:
+            await websocket.accept()
+        client = _Subscriber(token)
+        client.enqueue(self._message("system.connected", {
+            "message": "WebSocket connected", "project": self.project, "protocol": PROTOCOL_VERSION,
+        }))
         self._clients.add(client)
         receiver = asyncio.create_task(self._receive(websocket, client))
         try:
             while client.close_code is None:
-                message = await client.pending.get()
-                if message is None:
+                frame = await client.pending.get()
+                if frame is None or client.close_code is not None:
                     break
-                await asyncio.wait_for(websocket.send_text(message), timeout=2)
+                message, size = frame
+                client.pending_bytes -= size
+                if isinstance(message, bytes):
+                    await asyncio.wait_for(websocket.send_bytes(message), timeout=2)
+                else:
+                    await asyncio.wait_for(websocket.send_text(message), timeout=2)
         except asyncio.TimeoutError:
             client.stop(1013)
         except (WebSocketDisconnect, OSError):

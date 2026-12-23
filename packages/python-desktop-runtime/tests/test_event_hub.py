@@ -3,9 +3,10 @@
 import asyncio
 import json
 
+import pytest
 from fastapi import WebSocketDisconnect
 
-from sample_backend.services.event_hub import EventHub
+from python_desktop_runtime.event_hub import EventHub
 
 
 class Socket:
@@ -75,5 +76,36 @@ def test_disconnect_and_reconnect_do_not_replay_events():
         assert (await second.read())["event"] == "live"
         await hub.close()
         await task
+
+    asyncio.run(check())
+
+
+def test_invalid_json_does_not_disrupt_subscribers():
+    async def check():
+        hub, socket = EventHub(), Socket()
+        reader = asyncio.create_task(hub.serve(socket))
+        await socket.read()
+        for value in (float("nan"), float("inf"), float("-inf"), "中" * (3 * 1024 * 1024)):
+            with pytest.raises(ValueError):
+                await hub.publish("invalid", {"value": value})
+        await hub.publish("valid", {})
+        assert (await socket.read())["event"] == "valid"
+        await hub.close()
+        await reader
+
+    asyncio.run(check())
+
+
+def test_mixed_json_and_binary_share_queue_byte_limit():
+    async def check():
+        hub, socket = EventHub(), Socket()
+        reader = asyncio.create_task(hub.serve(socket))
+        await socket.read()
+        # 连续广播时尚未让出事件循环。文本的 UTF-8 字节和二进制帧合计超过 16 MiB。
+        await hub.publish_binary(bytes(8 * 1024 * 1024))
+        for _ in range(2):
+            await hub.publish("data", {"value": "中" * (2 * 1024 * 1024)})
+        await asyncio.wait_for(reader, timeout=2)
+        assert socket.code == 1013
 
     asyncio.run(check())

@@ -13,7 +13,13 @@ class PackageTests(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        self.site = Path(folder.name)
+        root = Path(folder.name).resolve()
+        self.site = root / 'site-packages'
+        self.site.mkdir()
+        build = root / 'build'
+        overrides = patch.dict(helpers['audit_package'].__globals__, {'BUILD': build})
+        overrides.start()
+        self.addCleanup(overrides.stop)
         self.package = self.site / 'sample_backend'
         self.package.mkdir()
 
@@ -23,7 +29,7 @@ class PackageTests(unittest.TestCase):
                 patch('subprocess.run') as sync:
             compiler = select(self.site, 'uv')
             self.assertEqual(compiler, probe.call_args.args[0][0])
-            self.assertTrue(compiler.is_relative_to(helpers['BUILD'].parent / 'backend/.venv'))
+            self.assertTrue(compiler.is_relative_to(self.site.parent / 'backend/.venv'))
             sync.assert_not_called()
 
             probe.return_value = 'incompatible'
@@ -43,6 +49,22 @@ class PackageTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'staging'):
             helpers['compile_backend'](self.site)
         self.assertEqual(file.read_bytes(), b'original')
+
+    def test_only_listed_package_data_with_matching_contents(self):
+        root = self.site.parent
+        (root / 'desktop-resources.json').write_text('{"packageFiles":["model.bin"]}')
+        original = root / 'backend/src/sample_backend/model.bin'
+        original.parent.mkdir(parents=True)
+        original.write_bytes(b'model')
+        (self.package / 'model.bin').write_bytes(b'model')
+        binary = self.site / ('sample_backend' + EXTENSION_SUFFIXES[0])
+        binary.write_bytes(b'fixture')
+        (self.package / '__init__.py').write_bytes(helpers['bootstrap'](binary.name))
+        (self.package / '__main__.py').write_bytes(helpers['LAUNCHER'])
+        helpers['audit_package'](self.site)
+        original.write_bytes(b'changed')
+        with self.assertRaisesRegex(RuntimeError, 'mismatch'):
+            helpers['audit_package'](self.site)
 
     def test_only_exact_launchers(self):
         binary = self.site / ('sample_backend' + EXTENSION_SUFFIXES[0])

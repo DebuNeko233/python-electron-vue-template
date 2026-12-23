@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { demo } from './messages'
 import { ref } from 'vue'
 import { echoMessage } from './backend-api'
 import { createLogger } from '../services/logger'
@@ -6,21 +7,21 @@ import { createLogger } from '../services/logger'
 const props = defineProps<{ ready: boolean }>()
 
 const input = ref('Hello from Vue!')
-const result = ref('还没有发送请求')
-const error = ref('')
+const result = ref('')
+const error = ref(false)
 const sending = ref(false)
 const log = createLogger('EchoDemo')
 
 async function send(): Promise<void> {
   if (!props.ready || sending.value || !input.value.trim()) return
   sending.value = true
-  error.value = ''
+  error.value = false
   try {
     const response = await echoMessage(input.value)
     result.value = response.message + ' · ' + response.from
     log.info('HTTP echo succeeded')
-  } catch (caught) {
-    error.value = String(caught)
+  } catch {
+    error.value = true
     log.error('HTTP echo failed')
   } finally {
     sending.value = false
@@ -30,13 +31,13 @@ async function send(): Promise<void> {
 
 <template>
   <section id="http" class="card">
-    <div class="panel-heading"><h2>HTTP 请求示例</h2><span>POST /api/echo</span></div>
-    <label for="echo-input">发送给 Python 的内容</label>
+    <div class="panel-heading"><h2>{{ demo('httpTitle') }}</h2><span>POST /api/echo</span></div>
+    <label for="echo-input">{{ demo('httpLabel') }}</label>
     <div class="input-row">
       <input id="echo-input" v-model="input" maxlength="500" @keyup.enter="send" />
-      <button :disabled="!ready || sending || !input.trim()" @click="send">发送</button>
+      <button :disabled="!ready || sending || !input.trim()" @click="send">{{ demo('send') }}</button>
     </div>
-    <div class="result">{{ result }}</div>
-    <p v-if="error" class="error">{{ error }}</p>
+    <div class="result">{{ result || demo('emptyReply') }}</div>
+    <p v-if="error" class="error">{{ demo('sendError') }}</p>
   </section>
 </template>

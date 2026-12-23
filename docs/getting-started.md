@@ -1,6 +1,6 @@
 # 第一次启动
 
-目标是看到桌面窗口里的 `Python ready`，并让一次界面改动生效。首次准备依赖需要联网。仅开发无需安装 MSVC、Windows SDK 或系统 Python。
+完成后，应能在桌面窗口看到“HTTP 就绪”和“WebSocket 在线”，并让一次界面改动生效。首次准备依赖需要联网。仅开发无需安装 MSVC、Windows SDK 或系统 Python。
 
 ## 1. 确认环境
 
@@ -27,12 +27,14 @@ pnpm install
 pnpm dev
 ```
 
-Windows 默认打开两个终端，分别运行 FastAPI 和 Electron。首次启动会准备 Python 环境并检查 Electron 文件。若窗口先打开，等待后端完成初始化。仍未连接时，[分开启动](manual-start.md)定位出错的一端。
+Windows 默认打开两个终端，分别运行 FastAPI 和 Electron。macOS 和 Linux 默认共用一个终端。首次启动会准备 Python 环境并检查 Electron 文件。若窗口先打开，等待后端完成初始化。仍未连接时，[分开启动](manual-start.md)定位出错的一端。
 
 | 预设 | 如何确认跑通 |
 | --- | --- |
-| 精简版 | 看见应用名和 `Python ready`。在 `src/renderer/src/views/HomeView.vue` 的 `<slot />` 下添加 `<p>我的工作区</p>` 并保存，窗口显示新内容 |
+| 精简版 | 看见应用名、Python 独立进程、HTTP 就绪和 WebSocket 在线。在 `src/renderer/src/views/HomeView.vue` 的 `<slot />` 下添加 `<p>我的工作区</p>` 并保存，窗口显示新内容 |
 | 示例版 | 在 HTTP 示例发送一段文字并检查回显。启动任务，切到其他页再回来观察进度，尝试取消。打开文件选择器再取消，确认窗口正常 |
+
+两种预设都能打开设置窗口。切换语言和主题，确认主窗口同步更新。默认无需登录。启用账号后，登录完成才连接 WebSocket，详见[登录和权限](communication.md)。
 
 ## 4. 结束体验，转入开发
 
@@ -42,4 +44,4 @@ Windows 默认打开两个终端，分别运行 FastAPI 和 Electron。首次启
 
 ## 5. 检查改动
 
-`pnpm check` 按顺序运行 Vue/TypeScript 类型检查、Node 测试和 Python 后端测试，任一步出错即停止。它不会打开窗口或生成 EXE。交付前另做 [Windows 构建和成品验证](portable-build.md)。
+`pnpm check` 按顺序运行 Vue/TypeScript 类型检查、Node 测试和 Python 后端测试，任一步出错即停止。它不会打开窗口或生成 EXE。交付前另做 [目标平台构建和成品验证](portable-build.md)。

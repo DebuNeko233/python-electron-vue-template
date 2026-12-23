@@ -34,6 +34,15 @@ export function installLogging(): void {
   console.info = (...values: unknown[]) => write('info', values)
   console.warn = (...values: unknown[]) => write('warn', values)
   console.error = (...values: unknown[]) => write('error', values)
+  // 进程退出摘要只记原因和退出码。原生 dump 由 Electron 自身写到 crashDumps。
+  app.on('render-process-gone', (_event, contents, details) => {
+    if (details.reason !== 'clean-exit') {
+      console.error('Renderer exited', contents.id, details.reason, details.exitCode)
+    }
+  })
+  app.on('child-process-gone', (_event, details) => {
+    if (details.reason !== 'clean-exit') console.error('Child exited', details.type, details.reason, details.exitCode)
+  })
   // 未捕获异常也落盘，便于排查绿色软件在用户电脑上的崩溃。
   process.on('uncaughtException', error => console.error('Uncaught Electron error:', error))
   process.on('unhandledRejection', reason => console.error('Unhandled Electron rejection:', reason))

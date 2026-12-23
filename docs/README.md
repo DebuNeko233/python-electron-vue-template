@@ -1,6 +1,6 @@
 # 开发文档
 
-第一次上手先完成[启动与验证](getting-started.md)。已经看到 `Python ready` 时，可直接从下面选一项。
+第一次上手先完成[启动与验证](getting-started.md)。HTTP 就绪且 WebSocket 在线后，可直接从下面选一项。
 
 ## 开始做自己的应用
 
@@ -13,6 +13,9 @@
 
 ## 理解代码
 
+- [三个独立模块](modules.md)说明业务边界、可选服务和运行时升级。
+- [界面与偏好](renderer.md)说明登录、语言、主题和设置窗口。
+
 - [目录与改动范围](project-structure.md)列出入口、责任和配套测试。
 - [运行架构](architecture.md)解释由谁启动后端，断线与退出时如何处理。
 - [通信契约](communication.md)列出 IPC 白名单、HTTP 约束、事件顺序和鉴权。
@@ -22,6 +25,6 @@
 
 - [依赖版本](dependencies.md)和 [uv 引导](uv-bootstrap.md)说明开发机与发行包的区别。
 - [日志目录及规范](logging.md)和[故障排查](troubleshooting.md)按症状定位问题。
-- [Windows 构建与验收](portable-build.md)涵盖普通测试包、增量编译和完整重编。
+- [三平台构建与验收](portable-build.md)涵盖普通测试包、增量编译和完整重编。
 
 文档按用途拆分。创建流程参考 [electron-vite](https://electron-vite.org/guide/)，示例清理步骤参考 [Expo](https://docs.expo.dev/tutorial/create-your-first-app/)，开发与发布指南的划分参考 [FastAPI Full Stack Template](https://github.com/fastapi/full-stack-fastapi-template)。操作命令以本项目为准。

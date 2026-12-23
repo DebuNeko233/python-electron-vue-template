@@ -75,10 +75,10 @@ export function countCharacters(text: string) {
 ```vue
 <script setup lang="ts">
 import { ref } from 'vue'
-import type { BackendStatus } from '../../../shared/bridge'
+import type { BackendStatus, BackendState } from '../../../shared/bridge'
 import { countCharacters } from '../services/text-stats'
 
-const props = defineProps<{ status: BackendStatus }>()
+const props = defineProps<{ status: BackendStatus; state: BackendState }>()
 const text = ref('你好 Vue')
 const result = ref('')
 const busy = ref(false)
@@ -113,6 +113,6 @@ async function submit() {
 
 ## 6. 验收
 
-运行 `pnpm check`，然后运行 `pnpm dev`。等待 `Python ready`，用默认输入点击“统计”，确认显示“6 个字符”。清空后表单应拒绝提交。关闭单独启动的 Python 终端后，页面应显示连接提示。重新启动后端并重连，再统计一次。
+运行 `pnpm check`，然后运行 `pnpm dev`。等待 HTTP 就绪且 WebSocket 在线，用默认输入点击“统计”，确认显示“6 个字符”。清空后表单应拒绝提交。关闭单独启动的 Python 终端后，页面应显示连接提示。重新启动后端并重连，再统计一次。
 
 若实际功能需要长时间运行，请改用[任务 ID 和实时事件](communication.md)，避免在一个 HTTP 请求里等待整个任务。

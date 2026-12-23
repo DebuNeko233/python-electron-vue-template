@@ -1,21 +1,26 @@
-import { onMounted, onUnmounted, ref } from 'vue'
-import type { BackendStatus } from '../../../shared/bridge'
+import { onMounted, onUnmounted, ref, shallowRef } from 'vue'
+import type { BackendState } from '../../../shared/bridge'
 
 export function useBackendConnection() {
-  const status = ref<BackendStatus>('starting')
+  const state = shallowRef<BackendState | null>(null)
+  // 首次健康检查之前尚不知道项目是否要求登录，期间不挂载业务组件。
+  const verified = ref(false)
   const diagnostic = ref('')
+  const unavailable = ref(false)
   const retrying = ref(false)
   const backend = window.desktop.backend
   let unsubscribe: (() => void) | undefined
   let revision = 0
 
-  // 快照与诊断都是异步请求。只采用最新一次状态通知对应的响应。
-  async function update(next: BackendStatus): Promise<void> {
+  // 快照与诊断都是异步请求。只采用最新一次通知对应的响应。
+  async function update(next: BackendState): Promise<void> {
     const current = ++revision
-    status.value = next
+    if (next.http === 'ready') verified.value = true
+    state.value = next
+    unavailable.value = false
     diagnostic.value = ''
-    if (next !== 'offline' && next !== 'failed') return
-    const message = await backend.diagnostics().catch(() => '无法读取后端诊断信息')
+    if (next.status !== 'offline' && next.status !== 'failed') return
+    const message = await backend.diagnostics().catch(() => '')
     if (current === revision) diagnostic.value = message
   }
 
@@ -35,13 +40,17 @@ export function useBackendConnection() {
 
   onMounted(async () => {
     const current = revision
-    unsubscribe = backend.onStatus(update)
-    const initial = await backend.status().catch(() => 'failed' as const)
-    if (current === revision) await update(initial)
+    unsubscribe = backend.onState(update)
+    try {
+      const initial = await backend.state()
+      if (current === revision) await update(initial)
+    } catch {
+      if (current === revision) unavailable.value = true
+    }
   })
   onUnmounted(() => {
     revision++
     unsubscribe?.()
   })
-  return { status, diagnostic, retrying, retry }
+  return { state, verified, diagnostic, retrying, retry, unavailable }
 }

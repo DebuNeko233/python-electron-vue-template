@@ -4,7 +4,7 @@ import hmac
 
 from fastapi import APIRouter, BackgroundTasks, Header, HTTPException, Request
 
-from ..core.config import control_token
+from .config import control_token
 
 router = APIRouter()
 
@@ -21,7 +21,7 @@ async def shutdown(
         not expected
         or request.client is None
         or request.client.host not in ("127.0.0.1", "::1")
-        or not hmac.compare_digest(expected, x_control_token)
+        or not hmac.compare_digest(expected.encode(), x_control_token.encode())
     ):
         raise HTTPException(status_code=403, detail="FORBIDDEN")
 

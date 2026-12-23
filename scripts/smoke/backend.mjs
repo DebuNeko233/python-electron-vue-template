@@ -28,6 +28,7 @@ const child = spawn(executable, ['-IB', '-m', 'sample_backend'], {
   stdio: ['ignore', 'ignore', 'pipe'],
   env: {
     ...process.env,
+    APP_RESOURCE_DIR: path.join(release, 'assets'),
     APP_PARENT_PID: String(process.pid),
     APP_SESSION_ID: sessionId,
     APP_SESSION_TOKEN: token,
@@ -74,14 +75,16 @@ async function test() {
   const health = await fetch(base + '/api/health', {
     headers: { 'x-session-token': token },
   })
-  if (!health.ok || (await health.json()).status !== 'ready') {
+  const info = await health.json()
+  if (!health.ok || info.status !== 'ready' || info.protocol !== 1 || info.project !== manifest.backend_package) {
     throw new Error('Packaged Python health check failed')
   }
   // 发行版业务接口必须拒绝不带会话令牌的请求。
   const unauthorized = await fetch(base + '/api/health')
   if (unauthorized.status !== 401) throw new Error('Missing session authentication')
 
-  await checkWebSocket(base.replace('http:', 'ws:') + '/ws/events')
+  if (info.accounts) console.log('Login required. Test authenticated streams with a provisioned account.')
+  else await checkWebSocket(base.replace('http:', 'ws:') + '/ws/events')
 
   // 与业务会话令牌不同，停机接口必须使用专用控制令牌。
   const shutdown = await fetch(base + '/internal/shutdown', {

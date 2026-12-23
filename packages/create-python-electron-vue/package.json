@@ -1,0 +1,10 @@
+{
+  "name": "create-python-electron-vue",
+  "version": "0.2.0",
+  "type": "module",
+  "description": "Create or upgrade a Vue + Electron + Python desktop application",
+  "bin": { "create-python-electron-vue": "./cli.mjs" },
+  "files": ["cli.mjs", "create-project.mjs", "upgrade.mjs", "source.mjs", "project-readme.md", "template.gitignore", "template-files.json", "template"],
+  "scripts": { "prepack": "node prepare.mjs", "postpack": "node prepare.mjs --clean" },
+  "engines": { "node": ">=22.12.0" }
+}

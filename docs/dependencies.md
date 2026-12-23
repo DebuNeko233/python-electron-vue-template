@@ -10,6 +10,8 @@
 | Python 测试和编译工具 | 同一文件的 `[dependency-groups].dev` | pytest、httpx2、Nuitka |
 | 开发与打包使用的 Python 版本 | `backend/.python-version` | `3.12` |
 
+桌面运行时在 `package.json` 中声明，由 `pnpm-workspace.yaml` 的 `link:packages/electron-python-runtime` 覆盖到本地源码，随 Main 和 Preload 构建。后端通过 `[tool.uv.sources]` 引入本地可编辑依赖 `python-desktop-runtime`。应用自己的依赖写在根目录或 `backend/` 的声明文件，两个运行时使用[框架升级命令](customization.md)同步。
+
 加固包对 Main 进程的外部模块有额外限制。添加需要随包分发的 Node 依赖或 Python 原生库时，查看[打包与资源检查](portable-build.md)。
 
 ## 安装或更新
@@ -20,8 +22,8 @@
 
 | 操作 | JavaScript | Python |
 | --- | --- | --- |
-| 添加运行依赖 | `pnpm add NAME` | `uv add --project backend NAME` |
-| 添加开发依赖 | `pnpm add -D NAME` | `uv add --project backend --dev NAME` |
+| 添加运行依赖 | `pnpm add -w NAME` | `uv add --project backend NAME` |
+| 添加开发依赖 | `pnpm add -Dw NAME` | `uv add --project backend --dev NAME` |
 | 在现有范围内更新指定包 | `pnpm update NAME` | `uv lock --project backend --upgrade-package NAME` 后执行 `pnpm run setup` |
 
 只有项目本地 uv 时，可直接编辑 `backend/pyproject.toml`，再运行 `pnpm run setup`。需要使用 uv 子命令时，将表中的 `uv` 替换为[实际可执行文件路径](uv-bootstrap.md)。
@@ -45,10 +47,10 @@ pnpm python:info
 如果继续支持 Python 3.10，还要验证最低版本。模板为 3.10 选择 httpx2 2.14 系列，为 3.11 及以上选择 2.18 系列。下面的测试使用临时环境，不会替换开发用的 `.venv`。
 
 ```powershell
-uv run --isolated --project backend --python 3.10 --group dev pytest -q backend/tests
+uv run --isolated --project backend --python 3.10 --group dev pytest -q backend/tests packages/python-desktop-runtime/tests
 ```
 
-发布前在 Windows x64 运行 `pnpm build`。构建脚本用 `uv export --no-dev` 导出生产依赖，并检查发行运行时中没有 Nuitka。
+发布前在目标平台运行 `pnpm build`。构建脚本用 `uv export --no-dev` 导出生产依赖，并检查发行运行时中没有 Nuitka。
 
 ## 为什么不同机器可能解析到不同版本
 

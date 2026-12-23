@@ -1,5 +1,9 @@
 {
   "productName": "SampleApp",
   "width": 1200,
-  "height": 790
+  "height": 790,
+  "updates": {
+    "enabled": false,
+    "feedURL": ""
+  }
 }

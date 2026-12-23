@@ -20,7 +20,7 @@ pnpm python:info
 2. 否则查找项目缓存。Windows x64 的路径为 `.tools/uv/0.13.15/win32-x64/uv.exe`。这里的版本号只用于引导工具，Python 版本由 `backend/.python-version` 决定。
 3. 两处均不可用时，从 [Astral 官方发布页](https://github.com/astral-sh/uv/releases)下载对应平台的归档和 `.sha256`。校验一致后才用系统 `tar` 解压，写入缓存并检查可执行文件。多个终端同时启动时使用同一把下载锁。
 
-脚本提供 Windows、Linux 和 macOS 的 x64、ARM64 归档选择。应用打包仍以 Windows x64 为目标。`.tools/` 由 Git 忽略，不和应用一起分发。
+脚本提供 Windows、Linux 和 macOS 的 x64、ARM64 归档选择。应用构建支持的系统与架构以[打包指南](portable-build.md)为准。`.tools/` 由 Git 忽略，不和应用一起分发。
 
 ## 下载失败时
 
