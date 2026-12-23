@@ -44,12 +44,14 @@ let retryPromise: Promise<void> | null = null
 
 /** Manual retry also works when the developer started Python after Electron. */
 function retryBackend(): Promise<void> {
+  if (closing) return Promise.resolve()
   if (retryPromise) return retryPromise
   retryPromise = (async () => {
     stream.stop()
     await backend.stop()
+    if (closing) return
     await backend.start()
-    stream.connect()
+    if (!closing) stream.connect()
   })().finally(() => { retryPromise = null })
   return retryPromise
 }
@@ -137,18 +139,18 @@ function createWindow(show = true): BrowserWindow {
       nodeIntegration: false,
     },
   })
+  const developmentUrl = app.isPackaged ? undefined : process.env.ELECTRON_RENDERER_URL
   // 禁止网页内容擅自打开新窗口或导航至任意外部地址。
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   mainWindow.webContents.on('will-navigate', (event, url) => {
-    const developmentUrl = process.env.ELECTRON_RENDERER_URL
     const indexFile = path.join(mainDirectory, '../renderer/index.html')
     const allowedFile = pathToFileURL(indexFile).href
     if (url !== allowedFile && !(developmentUrl && url.startsWith(developmentUrl))) {
       event.preventDefault()
     }
   })
-  if (process.env.ELECTRON_RENDERER_URL) {
-    void mainWindow.loadURL(process.env.ELECTRON_RENDERER_URL)
+  if (developmentUrl) {
+    void mainWindow.loadURL(developmentUrl)
   } else {
     void mainWindow.loadFile(path.join(mainDirectory, '../renderer/index.html'))
   }
@@ -160,8 +162,9 @@ function createWindow(show = true): BrowserWindow {
 async function startBackend(): Promise<void> {
   try {
     await backend.start()
-    stream.connect()
+    if (!closing && !retryPromise) stream.connect()
   } catch (error) {
+    if (closing || retryPromise) return
     console.error('Python startup failed. Read the backend log for details:', error)
     publishStatus('failed')
   }
@@ -170,11 +173,13 @@ async function startBackend(): Promise<void> {
 app.on('window-all-closed', () => app.quit())
 // 正式退出前必须先停 WebSocket 和本应用拥有的 Python，再允许 Electron 真正退出。
 app.on('before-quit', (event) => {
-  if (allowQuit || closing) return
+  if (allowQuit) return
   event.preventDefault()
+  // 连续退出也必须等待同一个停机过程。
+  if (closing) return
   closing = true
   stream.stop()
-  void backend.stop().finally(() => {
+  void backend.stop().catch(error => console.error('Shutdown failed:', error)).finally(() => {
     allowQuit = true
     app.quit()
   })
@@ -188,12 +193,16 @@ app.on('before-quit', (event) => {
 async function runPackagedSmokeTest(): Promise<void> {
   let exitCode = 1
   let pythonPid: number | null = null
+  let failure = ''
   try {
     if (!app.isPackaged) throw new Error('Packaged smoke test requires a release build')
-    await backend.start()
+    // 窗口可能先于 Python 可用，实际并发发出首个请求。
+    const [, health] = await Promise.all([
+      backend.start(),
+      backend.request('GET', '/api/health') as Promise<{ status: string }>,
+    ])
     pythonPid = backend.ownedPid
     if (backend.status !== 'ready') throw new Error('Python did not report READY')
-    const health = await backend.request('GET', '/api/health') as { status: string }
     if (health.status !== 'ready') throw new Error('Python health check failed')
     const echo = await backend.request('POST', '/api/echo', { message: 'Electron smoke test' }) as {
       message: string
@@ -258,13 +267,14 @@ async function runPackagedSmokeTest(): Promise<void> {
     console.info('Packaged Electron and Python communication succeeded:', result)
     exitCode = 0
   } catch (error) {
+    failure = String(error)
     console.error('Packaged Electron smoke test failed:', error)
   } finally {
     await backend.stop()
     const report = process.env.APP_SMOKE_REPORT
     if (report) {
       try {
-        fs.writeFileSync(report, JSON.stringify({ exitCode, pythonPid }), 'utf8')
+        fs.writeFileSync(report, JSON.stringify({ exitCode, pythonPid, failure }), 'utf8')
       } catch (error) {
         console.error('Could not write smoke test report:', error)
         exitCode = 1

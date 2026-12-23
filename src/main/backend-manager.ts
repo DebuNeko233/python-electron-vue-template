@@ -36,7 +36,10 @@ export class BackendManager {
   private sessionToken = ''
   private controlToken = ''
   private readyFile = ''
-  private stopping = false
+  private generation = 0
+  private startPromise: Promise<void> | null = null
+  private stopPromise: Promise<void> | null = null
+  private get stopping(): boolean { return this.stopPromise !== null }
   private currentStatus: BackendStatus = 'starting'
   private latestError = ''
 
@@ -47,7 +50,7 @@ export class BackendManager {
   get token(): string { return this.sessionToken }
   get ownedPid(): number | null { return this.child?.pid ?? null }
 
-  connected(): void { this.change('ready') }
+  connected(): void { if (!this.stopping && this.endpoint) this.change('ready') }
   disconnected(): void {
     if (!app.isPackaged && !this.stopping) this.change('offline')
   }
@@ -75,20 +78,34 @@ export class BackendManager {
     return executable
   }
 
-  async start(): Promise<void> {
+  start(): Promise<void> {
+    if (this.stopping) return Promise.resolve()
+    if (this.startPromise) return this.startPromise
+    // 同一轮启动共享握手。退出或重连时，旧任务不能清除新任务的状态。
+    const generation = this.generation
+    const pending = this.startBackend(generation).finally(() => {
+      if (this.startPromise === pending) this.startPromise = null
+    })
+    this.startPromise = pending
+    return pending
+  }
+
+  private async startBackend(generation: number): Promise<void> {
+    const cancelled = () => generation !== this.generation
     // 开发时 Python 由单独终端拥有；Electron 只能连接，绝不能代替用户管理它。
     if (!app.isPackaged) {
       this.endpoint = 'http://127.0.0.1:8765'
       try {
         await this.health()
-        this.change('ready')
+        if (!cancelled()) this.change('ready')
       } catch {
+        if (cancelled()) return
         this.latestError = 'Python 开发服务尚未连接。请运行 pnpm dev:backend。'
         this.change('offline')
       }
       return
     }
-    if (this.child || this.stopping) return
+    if (this.child) return
     this.change('starting')
     let python: string
     try {
@@ -107,10 +124,10 @@ export class BackendManager {
     this.controlToken = randomBytes(32).toString('hex')
 
     // -I 禁用用户级包路径；APP_PARENT_PID 使 Python 能察觉 Electron 意外退出。
-    const child = spawn(python, ['-I', '-m', 'sample_backend'], {
+    const child = spawn(python, ['-IB', '-m', 'sample_backend'], {
       cwd: path.dirname(python),
       windowsHide: true,
-      stdio: 'ignore',
+      stdio: ['ignore', 'ignore', 'pipe'],
       env: {
         ...process.env,
         APP_PARENT_PID: String(process.pid),
@@ -123,23 +140,36 @@ export class BackendManager {
       },
     })
     this.child = child
+    // 只提取常见导入错误类别，避免把原始 stderr 中的路径或会话信息交给页面和日志。
+    let startupError = ''
+    child.stderr?.on('data', (data: Buffer) => {
+      if (this.child !== child || this.currentStatus !== 'starting') return
+      const category = data.toString().match(/^(ModuleNotFoundError|ImportError|OSError|SyntaxError):/m)
+      if (category) startupError = category[1]
+    })
     let failure: Error | null = null
-    child.on('error', (error) => { failure = error })
-    child.once('exit', (code) => {
-      console.info('Python exited:', code)
-      if (this.child === child) {
-        this.child = null
-        if (!this.stopping) {
-          this.latestError = 'Python 后端意外退出（exit code: ' + String(code) + '）'
-          this.change('failed')
-        }
+    child.on('error', (error: NodeJS.ErrnoException) => {
+      failure = new Error('Python launch failed: ' + (error.code ?? 'unknown'))
+    })
+    child.once('exit', (code, signal) => {
+      if (this.child !== child) return
+      this.child = null
+      if (this.stopping) return
+      const exit = code === null ? String(signal) : code + ' / 0x' + (code >>> 0).toString(16)
+      failure = new Error('Python exited (' + exit + ')' + (startupError ? ': ' + startupError : ''))
+      this.endpoint = ''
+      if (this.currentStatus !== 'starting') {
+        this.latestError = failure.message
+        console.error(this.latestError)
+        this.change('failed')
       }
     })
 
     try {
       // 就绪握手不仅验证端口，还校验进程 PID 与本次随机会话 ID。
       const deadline = Date.now() + 30_000
-      while (Date.now() < deadline && !this.stopping) {
+      while (Date.now() < deadline) {
+        if (cancelled()) return
         if (failure) throw failure
         if (exited(child)) throw new Error('Python exited before becoming ready')
         if (fs.existsSync(this.readyFile)) {
@@ -151,6 +181,8 @@ export class BackendManager {
           this.endpoint = 'http://127.0.0.1:' + ready.port
           // 有就绪文件不等于 HTTP 已可用；健康检查成功后才报告 ready。
           await this.health()
+          if (cancelled()) return
+          if (failure) throw failure
           this.change('ready')
           return
         }
@@ -158,13 +190,14 @@ export class BackendManager {
       }
       throw new Error('Python startup timeout')
     } catch (error) {
-      console.error('Python startup failed:', error)
-      this.latestError = String(error)
+      if (cancelled()) return
+      const reason = failure ?? error
       await this.stop()
+      this.latestError = String(reason)
       this.change('failed')
-      throw error
+      throw reason
     } finally {
-      this.removeReadyFile()
+      if (!cancelled()) this.removeReadyFile()
     }
   }
 
@@ -190,6 +223,12 @@ export class BackendManager {
     }
     const json = body === undefined ? undefined : JSON.stringify(body)
     if (json && json.length > 65_536) throw new Error('Request too large')
+    // 首次请求等待本次就绪握手，不能把旧请求重放到重连后的新会话。
+    const generation = this.generation
+    if (this.startPromise) await this.startPromise
+    if (this.stopping || generation !== this.generation || this.status !== 'ready') {
+      throw new Error('Python backend is not ready: ' + (this.latestError || this.status))
+    }
     const response = await fetch(this.baseUrl + apiPath, {
       method,
       headers: {
@@ -204,13 +243,22 @@ export class BackendManager {
     return result
   }
 
-  async stop(): Promise<void> {
-    if (this.stopping) return
-    this.stopping = true
+  stop(): Promise<void> {
+    // 退出和重连同时到达时，所有调用方等待同一轮子进程清理。
+    if (this.stopPromise) return this.stopPromise
+    this.generation++
+    this.startPromise = null
+    this.stopPromise = Promise.resolve().then(() => this.stopBackend()).finally(() => {
+      this.stopPromise = null
+    })
+    return this.stopPromise
+  }
+
+  private async stopBackend(): Promise<void> {
     this.change('stopping')
     const child = this.child
     try {
-      if (child && !exited(child)) {
+      if (child?.pid && !exited(child)) {
         // 优先请求授权的内部接口优雅关闭；超时后仅终止本进程创建的子进程。
         if (this.endpoint && this.controlToken) {
           try {
@@ -242,7 +290,6 @@ export class BackendManager {
       this.controlToken = ''
       this.removeReadyFile()
       this.change('offline')
-      this.stopping = false
     }
   }
 }

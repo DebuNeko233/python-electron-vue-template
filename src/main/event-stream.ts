@@ -32,10 +32,12 @@ export class EventStream {
     const socket = new WebSocket(url, { headers })
     this.socket = socket
     socket.on('open', () => {
+      if (this.socket !== socket || this.closed) return
       this.retries = 0
       this.backend.connected()
     })
     socket.on('message', (data) => {
+      if (this.socket !== socket || this.closed) return
       try {
         const event = JSON.parse(data.toString()) as BackendEvent
         if (typeof event.event === 'string' && typeof event.sequence === 'number') {

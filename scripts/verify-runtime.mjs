@@ -1,0 +1,103 @@
+/** Validate a redistributable Windows CPython runtime, not merely python.exe.
+ *
+ * Called once on the prepared build copy and again against the actual packaged
+ * Electron resources. Uses isolated Python, a restricted PATH, native imports
+ * and the FastAPI application on the copied interpreter.
+ */
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import fs from 'node:fs'
+import path from 'node:path'
+import { readManifest } from './lib/runtime-manifest.mjs'
+import { parseRuntimeVersion } from './lib/runtime-version.mjs'
+import { basePythonEnvironment, containedRelative, loadedDllPython } from './lib/runtime-copy.mjs'
+
+if (process.platform !== 'win32') {
+  throw new Error('The bundled Python runtime validator is Windows-only')
+}
+
+const root = path.resolve(process.argv[2] ?? 'build/backend')
+const manifest = JSON.parse(await readManifest(root))
+assert.equal(typeof manifest.python, 'string')
+assert.equal(manifest.backend_package, 'sample_backend', 'Unexpected backend package in manifest')
+const executable = path.resolve(root, manifest.python)
+assert.equal(manifest.python, 'runtime/python.exe', 'Unexpected bundled interpreter')
+const relative = path.relative(root, executable)
+assert.ok(relative && !relative.startsWith('..') && !path.isAbsolute(relative),
+  'Manifest points outside the bundled backend')
+const runtime = path.dirname(executable)
+// The build manifest records the requested version from backend/.python-version.
+// Never accept an unrelated DLL simply because it is present in the copied directory.
+const version = parseRuntimeVersion(manifest.python_version)
+const dll = manifest.python_dll === undefined
+  ? path.join(runtime, version.dll)
+  : path.resolve(root, manifest.python_dll)
+containedRelative(runtime, dll)
+assert.equal(path.basename(dll).toLowerCase(), version.dll, 'Unexpected CPython DLL in manifest')
+for (const item of [
+  executable,
+  dll,
+  path.join(runtime, 'Lib', 'encodings', '__init__.py'),
+  path.join(runtime, 'Lib', 'site-packages'),
+]) {
+  assert.ok(fs.existsSync(item), 'Incomplete Python distribution: ' + item)
+}
+
+const verification = loadedDllPython + `
+import sys, json, importlib, pathlib
+sys.dont_write_bytecode = True
+expected = tuple(int(part) for part in sys.argv[1].split('.'))
+actual = tuple(sys.version_info[:len(expected)])
+assert actual == expected, (
+    "Python version mismatch: expected " + sys.argv[1] +
+    ", actual " + sys.version.split()[0]
+)
+base = pathlib.Path(sys.executable).resolve().parent
+prefix = pathlib.Path(sys.prefix).resolve()
+assert prefix == base, "Python prefix escaped packaged runtime: " + str(prefix)
+loaded = pathlib.Path(loaded_python_dll()).resolve()
+expected_dll = pathlib.Path(sys.argv[2]).resolve()
+assert loaded == expected_dll and loaded.is_relative_to(base), (
+    "Python loaded an unexpected or external DLL: " + str(loaded)
+)
+modules = (
+    'encodings', 'ctypes', '_ssl', '_sqlite3', 'ssl', 'bz2', 'lzma',
+    'pydantic_core', 'fastapi', 'uvicorn', 'loguru',
+    'sample_backend', 'sample_backend.main', 'sample_backend.services.demo_jobs',
+)
+for name in modules:
+    module = importlib.import_module(name)
+    location = getattr(module, '__file__', None)
+    if location:
+        resolved = pathlib.Path(location).resolve()
+        assert resolved.is_relative_to(base), (
+            name + ' unexpectedly loaded from external Python: ' + str(resolved)
+        )
+from sample_backend.main import app
+assert '/api/health' in app.openapi()['paths'], 'Missing health endpoint'
+print(json.dumps({'python': sys.version.split()[0], 'executable': str(base), 'dll': str(loaded)}))
+`
+const env = basePythonEnvironment()
+// Catch accidental reliance on Python installations in the build machine's
+// PATH. Standard Windows system DLLs remain accessible.
+const windowsDir = process.env.SystemRoot || 'C:\\Windows'
+for (const key of Object.keys(env)) if (key.toUpperCase() === 'PATH') delete env[key]
+env.PATH = [runtime, path.join(windowsDir, 'System32'), windowsDir].join(';')
+const result = spawnSync(executable, ['-I', '-c', verification, version.requested, dll], {
+  cwd: runtime,
+  env,
+  encoding: 'utf8',
+  timeout: 60_000,
+  maxBuffer: 2 * 1024 * 1024,
+  windowsHide: true,
+})
+if (result.error || result.status !== 0) {
+  throw new Error([
+    'Bundled Python runtime validation failed.',
+    'Interpreter: ' + executable,
+    result.error?.message ?? 'exit status: ' + result.status,
+    'stdout: ' + (result.stdout || '').slice(-4_000),
+    'stderr: ' + (result.stderr || '').slice(-8_000),
+  ].join('\n'))
+}
+console.log('[verify-runtime] ' + result.stdout.trim())

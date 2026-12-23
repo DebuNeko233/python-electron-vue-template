@@ -19,6 +19,8 @@ Electron 日志位于 `data/logs/electron.log`。开发环境下 Python 日志�
 
 坚持最小抽象：不将业务塞入 Electron，不增加无需求的插件系统、认证账号或 GPU 框架。
 
+主进程在发送首次 HTTP 请求前等待当前启动握手。重连或退出会取消旧握手，等待中的请求不会转发到下一会话。多个停机调用共用一个 Promise，旧 WebSocket 的迟到事件会被忽略。发行版仅加载本地页面，忽略开发服务器地址。运行时和加固包的验证流程见[打包指南](portable-build.md)。
+
 ## Diagnostics and task lifecycle
 
 `BackendManager` retains a human-readable startup/exit error and exposes a retry IPC method. A WebSocket connection shared by Electron Main forwards events to Vue. Stale close callbacks from replaced sockets must not mark a new connection offline.

@@ -16,7 +16,7 @@
 
 ## 快速开始
 
-开发环境：**Windows x64、Node.js 22+、pnpm**。**无需预装 uv**：首次使用 Python 功能时会自动检查或下载 uv 到项目本地 `.tools/uv/`（需要联网）。
+开发环境：**Windows x64、Node.js 22.12+、pnpm**。**无需预装 uv**：首次使用 Python 功能时会自动检查或下载 uv 到项目本地 `.tools/uv/`（需要联网）。
 
 ```powershell
 git clone https://github.com/DebuNeko233/python-electron-vue-template.git
@@ -41,6 +41,8 @@ pnpm dev
 | `pnpm typecheck` | 检查 TypeScript/Vue |
 | `pnpm electron:setup` | 检查并按需安装 Electron 运行文件 |
 | `pnpm build` | 构建 Windows x64 绿色应用目录 |
+| `pnpm build:hardened` | 可选加固包，复用已验证的 Nuitka 原生扩展 |
+| `pnpm build:full` | 强制重新编译加固包的 Python 后端 |
 
 ## 构建与运行
 
@@ -51,6 +53,8 @@ pnpm build
 构建产物位于 `dist/win-unpacked/`。将**整个目录**复制到目标 Windows 电脑，运行其中的 `SampleApp.exe`，不要只复制 EXE。
 
 如果本机没有 uv，构建脚本会先自动下载校验到 `.tools/uv/`，然后优先复用 uv 已安装的 Python 版本。发行包包含独立解释器和项目依赖，不依赖开发用的 `.venv`。
+
+如已安装 MSVC 和 Windows SDK，可运行 `pnpm build:hardened`，产物单独保存在 `dist/hardened/win-unpacked/`。运行时校验、增量缓存及定制限制见[打包指南](docs/portable-build.md)。
 
 ## 项目结构
 

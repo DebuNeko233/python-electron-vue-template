@@ -48,7 +48,7 @@ pnpm build
 
 如果某个最新版修改了最低 Node/Python 版本或导致接口不兼容，就停留在已验证的版本范围，**不要无条件执行 `pnpm up --latest` 并直接发布**。
 
-目前建议以 Node.js 22 为开发基线；Python 声明支持 3.10 及以上，但对自己要支持的目标版本仍应逐一运行测试。更新框架主版本时先看 `vue-tsc`、TypeScript、Vite 和 Electron 的兼容性。
+目前建议以 Node.js 22.12 及以上版本为开发基线；Python 声明支持 3.10 及以上，但对自己要支持的目标版本仍应逐一运行测试。更新框架主版本时先看 `vue-tsc`、TypeScript、Vite 和 Electron 的兼容性。
 
 ## 不使用 lock 文件的代价
 

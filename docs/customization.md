@@ -14,13 +14,13 @@
 
 `productName` 改动会改变 EXE 名称，而目前部分 Windows smoke 脚本
 （`scripts/smoke/electron.mjs` 和 `scripts/smoke/parent-exit.mjs`）
-按 `SampleApp.exe` 查找发行文件；更名后必须同步修改这些脚本和 README。
+按 `SampleApp.exe` 查找发行文件。更名后同步修改这些脚本、`scripts/lib/release-audit.mjs` 和 README。
 `appId` / 应用名的变化也可能改变 Windows 的用户数据目录。
 不要把持久业务数据放到 `dist/win-unpacked` 中。
 
 **谨慎修改 Python 包名** `sample_backend`：目前 `backend/pyproject.toml`、
 `__main__.py` 的 uvicorn 入口、`src/main/backend-manager.ts` 的启动参数、
-smoke 测试都依赖这个模块名。业务项目通常无须修改内部模块名，
+smoke 测试以及[打包脚本](portable-build.md)都依赖这个模块名。业务项目通常无须修改内部模块名，
 更改软件显示名称就够了。
 
 ## 加 Python 依赖

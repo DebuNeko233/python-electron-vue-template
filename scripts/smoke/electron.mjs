@@ -14,7 +14,7 @@ if (process.platform !== 'win32') {
   throw new Error('Run the packaged Electron smoke test on Windows')
 }
 
-const executable = path.resolve('dist/win-unpacked/SampleApp.exe')
+const executable = path.resolve(process.argv[2] ?? 'dist/win-unpacked', 'SampleApp.exe')
 assert.ok(fs.existsSync(executable), 'Packaged SampleApp.exe was not built')
 
 const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'sample-electron-smoke-'))
@@ -22,7 +22,7 @@ const reportPath = path.join(folder, 'report.json')
 
 function launch() {
   return new Promise((resolve, reject) => {
-    const child = spawn(executable, ['--smoke-test'], {
+    const child = spawn(executable, ['--smoke-test', '--user-data-dir=' + path.join(folder, 'profile')], {
       windowsHide: true,
       stdio: 'ignore',
       env: { ...process.env, APP_SMOKE_REPORT: reportPath },
@@ -47,6 +47,9 @@ try {
   const exitCode = await launch()
   assert.ok(fs.existsSync(reportPath), 'Electron did not produce the smoke test report')
   const report = JSON.parse(fs.readFileSync(reportPath, 'utf8'))
+  if (exitCode !== 0 || report.exitCode !== 0) {
+    console.error('Packaged Electron smoke report:', JSON.stringify(report))
+  }
   assert.equal(exitCode, 0, 'Electron executable exited with failure')
   assert.equal(report.exitCode, 0, 'Electron reported a failed backend lifecycle')
   assert.ok(Number.isInteger(report.pythonPid) && report.pythonPid > 0)
@@ -55,5 +58,5 @@ try {
   assert.equal(isWindowsPidAlive(report.pythonPid), false, 'A managed Python process was left running')
   console.log('Packaged Electron smoke passed: launched Python, HTTP API, clean process exit')
 } finally {
-  fs.rmSync(folder, { force: true, recursive: true })
+  fs.rmSync(folder, { force: true, recursive: true, maxRetries: 5, retryDelay: 200 })
 }

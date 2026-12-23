@@ -10,7 +10,7 @@
 pnpm install
 ~~~
 
-开发电脑需要 Node.js 22+ 和 pnpm。**不需要预装 Python 或 uv**：从根目录执行 `pnpm dev:backend` 时，项目会检查 `uv self version`，如无系统 uv 则自动下载经过校验的项目本地版本，并由 uv 安装所需 Python 与后端依赖。首次安装需要网络连接。
+开发电脑需要 Node.js 22.12+ 和 pnpm。**不需要预装 Python 或 uv**：从根目录执行 `pnpm dev:backend` 时，项目会检查 `uv self version`，如无系统 uv 则自动下载经过校验的项目本地版本，并由 uv 安装所需 Python 与后端依赖。首次安装需要网络连接。
 
 ## 方式 A：两个 PowerShell 窗口，分别启动（推荐）
 

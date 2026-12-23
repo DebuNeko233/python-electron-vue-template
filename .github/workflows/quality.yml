@@ -25,6 +25,7 @@ jobs:
       - run: uv sync --project backend --group dev
       - run: uv run --project backend pytest -q
       - run: pnpm test:scripts
+      - run: uv run --project backend python -IB -m unittest discover -s scripts/tests
       - name: Verify automatic uv download with no global uv
         run: node --test scripts/tests/uv-bootstrap.test.mjs
         env:
@@ -38,7 +39,7 @@ jobs:
         shell: pwsh
         run: |
           $version = (Get-Content backend/.python-version -Raw).Trim()
-          $python = uv python find --managed-python --no-project --no-python-downloads $version
+          $python = uv python find --system --managed-python --no-project --no-python-downloads $version
           if ($LASTEXITCODE -ne 0 -or !(Test-Path $python)) {
             throw "The build did not reuse a persistent uv-managed Python installation"
           }
@@ -49,6 +50,23 @@ jobs:
         run: node scripts/smoke/electron.mjs
       - name: Check Python watchdog after forced Electron termination
         run: node scripts/smoke/parent-exit.mjs
+      - name: Check isolated runtime in the portable package
+        run: node scripts/verify-runtime.mjs dist/win-unpacked/resources/backend
+      - name: Build hardened package and check incremental compilation
+        shell: pwsh
+        run: |
+          $plain = 'dist/win-unpacked/resources/backend/manifest.json'
+          $before = (Get-FileHash $plain).Hash
+          pnpm build:full
+          if ($LASTEXITCODE -ne 0) { throw "Full build failed" }
+          $cache = Get-Content build/native-cache/manifest.json -Raw | ConvertFrom-Json
+          $log = Join-Path $env:RUNNER_TEMP 'incremental.log'
+          pnpm build:hardened | Tee-Object -FilePath $log
+          if ($LASTEXITCODE -ne 0) { throw "Incremental build failed" }
+          if (!(Select-String -Path $log -SimpleMatch 'Native cache hit:' -Quiet)) { throw "Cache not reused" }
+          $site = 'dist/hardened/win-unpacked/resources/backend/runtime/Lib/site-packages'
+          if ((Get-FileHash (Join-Path $site $cache.binary)).Hash -ne $cache.sha256) { throw "Unexpected binary" }
+          if ((Get-FileHash $plain).Hash -ne $before) { throw "Plain manifest changed" }
       - name: Upload portable Windows application
         uses: actions/upload-artifact@v4
         with:
@@ -56,16 +74,6 @@ jobs:
           path: dist/win-unpacked/
           if-no-files-found: error
           compression-level: 3
-      - name: Verify bundled Python
-        shell: pwsh
-        run: |
-          $manifest = "dist/win-unpacked/resources/backend/manifest.json"
-          if (!(Test-Path $manifest)) { throw "Backend manifest missing" }
-          $config = Get-Content $manifest -Raw | ConvertFrom-Json
-          $python = Join-Path "dist/win-unpacked/resources/backend" $config.python
-          if (!(Test-Path $python)) { throw "Bundled Python missing: $python" }
-          & $python -I -c "import sample_backend, fastapi, uvicorn, loguru; print('Bundled runtime OK')"
-          if ($LASTEXITCODE -ne 0) { throw "Bundled Python failed" }
 
   # Linux 只校验跨平台源码、Node 辅助工具和 Python 单测；不打 Windows 包。
   test-linux:
@@ -83,5 +91,6 @@ jobs:
       - run: uv sync --project backend --group dev
       - run: uv run --project backend pytest -q
       - run: pnpm test:scripts
+      - run: uv run --project backend python -IB -m unittest discover -s scripts/tests
       - run: pnpm typecheck
       - run: pnpm exec electron-vite build

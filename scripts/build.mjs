@@ -3,6 +3,9 @@
  * 不复制开发 .venv，用户只需完整的 win-unpacked 目录。
  */
 
+import { createHash } from 'node:crypto'
+import { acquireBuildLock } from './lib/build-lock.mjs'
+import { runtimeManifest, stageManifest, checkManifest } from './lib/runtime-manifest.mjs'
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -10,15 +13,16 @@ import { fileURLToPath } from 'node:url'
 import { resolveProcessCommand } from './lib/process-command.mjs'
 import { ensureUv } from './uv-bootstrap.mjs'
 import { ensureElectron } from './ensure-electron.mjs'
+import { inspectManagedRuntime, ensureRuntimeDll, basePythonEnvironment } from './lib/runtime-copy.mjs'
 
 // 以脚本自身定位仓库根目录，不受调用它的终端当前目录影响。
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const backend = path.join(root, 'backend')
 const buildRoot = path.join(root, 'build')
-// staging 是中间产物；验证完成才改名为 electron-builder 使用的 backend。
-const staging = path.join(buildRoot, 'backend-staging')
+// 直接组装 electron-builder 使用的资源目录。Windows 可能在 Python 退出后
+// 短暂锁定 DLL，避免再对整个运行时目录执行 rename。
 const finalBackend = path.join(buildRoot, 'backend')
-const runtime = path.join(staging, 'runtime')
+const runtime = path.join(finalBackend, 'runtime')
 const pythonVersion = fs.readFileSync(path.join(backend, '.python-version'), 'utf8').trim()
 // uv 可以来自系统 PATH，也可以来自本地自动引导的 .tools/ 缓存。
 let uv
@@ -31,6 +35,7 @@ function run(command, args, options = {}) {
     cwd: root,
     stdio: 'inherit',
     shell: false,
+    env: command === 'uv' ? env : process.env,
     ...options,
   })
   // 任一步骤失败即中断，防止把不完整的环境当成构建成功。
@@ -46,9 +51,9 @@ function run(command, args, options = {}) {
 function findManagedPython() {
   const result = spawnSync(
     uv,
-    // 只查 uv 管理的 Python 缓存，不查项目 .venv，也不在查找时下载。
-    ['python', 'find', '--managed-python', '--no-project', '--no-python-downloads', pythonVersion],
-    { cwd: root, encoding: 'utf8', shell: false },
+    // --no-project 并不排除已激活或当前目录的虚拟环境；必须同时使用 --system。
+    ['python', 'find', '--system', '--managed-python', '--no-project', '--no-python-downloads', pythonVersion],
+    { cwd: root, env: basePythonEnvironment(), encoding: 'utf8', shell: false },
   )
   if (result.error) throw new Error('uv is required: ' + result.error.message)
   if (result.status !== 0) return null
@@ -74,9 +79,12 @@ function preparePythonRuntime() {
   }
   if (!sourcePython) throw new Error('uv could not find Python ' + pythonVersion)
 
-  console.log('[build] Reusing local Python:', sourcePython)
-  // 拷贝标准库、DLL 与解释器完整目录，不能只复制 python.exe。
-  fs.cpSync(path.dirname(sourcePython), runtime, {
+  console.log('[build] uv selected Python:', sourcePython)
+  const source = inspectManagedRuntime(sourcePython, pythonVersion)
+  console.log('[build] Reusing local Python:', source.root)
+  console.log('[build] Actual CPython DLL:', source.dll)
+  // 从解释器真实的 base_prefix 复制，而不是从可能为启动器的路径猜测。
+  fs.cpSync(source.root, runtime, {
     recursive: true,
     dereference: true,
     force: true,
@@ -86,19 +94,51 @@ function preparePythonRuntime() {
   if (!fs.existsSync(packagedPython)) {
     throw new Error('The copied Python runtime has no python.exe')
   }
-  return packagedPython
+  ensureRuntimeDll(source, runtime, 'initial copy')
+  return { python: packagedPython, source }
 }
 
-if (process.platform !== 'win32') {
+const args = process.argv.slice(2)
+if (args.length && (args.length !== 1 || !['--hardened', '--full'].includes(args[0]))) {
+  throw new Error('Usage: node scripts/build.mjs [--hardened | --full]')
+}
+const hardened = args.length === 1
+const candidate = path.join(buildRoot, 'native-cache.next')
+const output = hardened
+  ? path.join(root, 'dist', 'hardened', 'win-unpacked')
+  : path.join(root, 'dist', 'win-unpacked')
+const releaseBackend = path.join(output, 'resources', 'backend')
+const cleanup = { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }
+const reference = path.join(buildRoot, 'openapi-reference.json')
+
+function compileBackend(python, site) {
+  run(python, ['-IB', 'scripts/lib/check-backend.py', 'reference', site, reference])
+  // 旧的未验收产物不能被下一次构建发布，即使命中缓存也要先清理。
+  fs.rmSync(candidate, cleanup)
+  const mode = args[0] === '--full' ? 'rebuild' : 'compile'
+  run(python, ['-IB', 'scripts/lib/compile-backend.py', mode, site, uv], {
+    env: { ...basePythonEnvironment(), UV_LINK_MODE: 'copy' },
+  })
+}
+
+function verifyNative(python, site) {
+  run(python, ['-IB', 'scripts/lib/compile-backend.py', 'audit', site])
+  run(python, ['-IB', 'scripts/lib/check-backend.py', 'compare', site, reference])
+  const binary = fs.readdirSync(site).find(name => /^sample_backend(?:\..+)?\.pyd$/i.test(name))
+  if (!binary) throw new Error('Missing Windows native backend')
+  return createHash('sha256').update(fs.readFileSync(path.join(site, binary))).digest('hex')
+}
+
+if (process.platform !== 'win32' || process.arch !== 'x64') {
   throw new Error('The initial release builder targets Windows x64. Build on Windows.')
 }
 
-fs.mkdirSync(buildRoot, { recursive: true })
-fs.rmSync(staging, { recursive: true, force: true })
-fs.mkdirSync(staging, { recursive: true })
 // 正式运行时使用独立副本，避免依赖和开发机 uv 缓存之间的硬链接。
-const env = { ...process.env, UV_LINK_MODE: 'copy' }
+const env = { ...basePythonEnvironment(), UV_LINK_MODE: 'copy' }
 
+// 必须在清理之前取得锁。竞争失败的进程也不能进入 catch 清理已有输出。
+let packaging = false
+const release = await acquireBuildLock(root)
 try {
   // Electron 42+ no longer downloads itself at pnpm install time.
   ensureElectron()
@@ -106,9 +146,14 @@ try {
   // Resolve using pyproject.toml; uv may create an ignored, local uv.lock.
   // Keep the project .venv separate from the self-contained release runtime.
   run('uv', ['sync', '--project', backend])
-  const python = preparePythonRuntime()
+  // 仅清理生成目录；短暂的 Windows 文件占用由 Node 的有限重试处理。
+  // 删除失败立即中止，绝不将新运行时覆盖到旧的半完整目录。
+  fs.mkdirSync(buildRoot, { recursive: true })
+  fs.rmSync(finalBackend, cleanup)
+  fs.mkdirSync(finalBackend, { recursive: true })
+  const { python, source } = preparePythonRuntime()
 
-  const requirements = path.join(staging, 'requirements.txt')
+  const requirements = path.join(finalBackend, 'requirements.txt')
   // 导出生产依赖但不导出 pytest 等开发依赖；业务包稍后单独安装。
   run('uv', [
     'export', '--project', backend, '--no-dev',
@@ -116,32 +161,79 @@ try {
   ])
   // This interpreter is a fresh, project-owned copy inside build/, never a system Python.
   // uv marks managed CPython externally managed, so explicit permission is required here.
-  run('uv', ['pip', 'sync', '--python', python, '--system', '--break-system-packages', requirements], { env })
+  run('uv', ['pip', 'sync', '--python', python, '--system', '--break-system-packages', requirements])
   // 第三方依赖已同步，这一步只安装自己的 sample_backend 包。
-  run('uv', ['pip', 'install', '--python', python, '--system', '--break-system-packages', '--no-deps', backend], { env })
+  run('uv', ['pip', 'install', '--python', python, '--system', '--break-system-packages', '--no-deps', backend])
+  ensureRuntimeDll(source, runtime, 'after dependency install')
   // 隔离模式验证发行环境可以独立导入，避免开发机路径掩盖缺包问题。
-  run(python, ['-I', '-c', 'import fastapi, uvicorn, loguru, sample_backend; print("Backend import passed")'])
+  run(python, ['-IB', '-c', 'import fastapi, uvicorn, loguru, sample_backend; print("Backend import passed")'])
 
-  // The packaged manifest points only to the self-contained release copy.
-  const relativePython = path.relative(staging, python).replaceAll('\\', '/')
-  fs.writeFileSync(path.join(staging, 'manifest.json'), JSON.stringify({
-    python: relativePython,
-    python_version: pythonVersion,
-    backend_package: 'sample_backend',
-  }, null, 2) + '\n')
-
-  // Python 环境准备好后再整体转为正式资源目录。
-  fs.rmSync(finalBackend, { recursive: true, force: true })
-  fs.renameSync(staging, finalBackend)
+  const site = path.join(runtime, 'Lib', 'site-packages')
+  if (hardened) {
+    compileBackend(python, site)
+    fs.rmSync(requirements)
+    // 独立解释器和第三方 wheel 偶尔附带调试符号，仅清理 build 内的副本。
+    for (const file of fs.readdirSync(runtime, { recursive: true })) {
+      if (/\.(?:pdb|ilk|obj|map)$/i.test(file)) fs.rmSync(path.join(runtime, file))
+    }
+  }
+  // 不移动已执行过的 Python 目录，避免 Windows EPERM。
+  const dll = ensureRuntimeDll(source, runtime, 'final backend')
+  // 编译、临时工具和符号清理全部结束后，才生成发行清单并立即回读。
+  const manifest = runtimeManifest(finalBackend, python, dll, pythonVersion)
+  await stageManifest(finalBackend, manifest)
+  // 打包前后均用隔离的搜索路径验证实际加载的解释器、DLL 和应用。
+  run(process.execPath, ['scripts/verify-runtime.mjs', finalBackend])
   // pnpm/npm 的 exec 参数略有不同；统一执行类型检查、前端编译和打包。
   const isPnpm = (process.env.npm_config_user_agent ?? '').startsWith('pnpm/')
   const packageManager = isPnpm ? 'pnpm' : 'npm'
   const prefix = isPnpm ? ['exec'] : ['exec', '--']
   run(packageManager, ['run', 'typecheck'])
-  run(packageManager, [...prefix, 'electron-vite', 'build'])
-  run(packageManager, [...prefix, 'electron-builder', '--win', '--dir', '--x64'])
-  console.log('Portable Windows directory: dist/win-unpacked')
+  const digest = hardened ? verifyNative(python, site) : null
+  const viteEnv = { ...process.env, APP_HARDEN_BUILD: hardened ? '1' : '0' }
+  run(packageManager, [...prefix, 'electron-vite', 'build'], { env: viteEnv })
+  let hashes
+  if (hardened) {
+    const { protectEntrypoints } = await import('./lib/protect-electron.mjs')
+    hashes = protectEntrypoints(root)
+  }
+  await stageManifest(finalBackend, manifest)
+  fs.rmSync(output, cleanup)
+  packaging = true
+  run(packageManager, [...prefix, 'electron-builder', '--win', '--dir', '--x64',
+    ...(hardened ? ['--config', 'scripts/hardened.yml'] : [])])
+  await checkManifest(releaseBackend, manifest)
+  const bundled = path.join(releaseBackend, 'runtime')
+  const packagedSite = path.join(bundled, 'Lib', 'site-packages')
+  const executable = path.join(bundled, 'python.exe')
+  if (hardened) {
+    const { auditElectron, checkTree } = await import('./lib/release-audit.mjs')
+    checkTree(output)
+    await auditElectron(output, hashes)
+    if (verifyNative(executable, packagedSite) !== digest) throw new Error('Backend changed during packaging')
+  }
+  run(process.execPath, ['scripts/verify-runtime.mjs', releaseBackend])
+  if (hardened) {
+    run(process.execPath, ['scripts/smoke/backend.mjs', releaseBackend])
+    run(process.execPath, ['scripts/smoke/electron.mjs', output])
+    run(executable, ['-IB', 'scripts/lib/compile-backend.py', 'audit', packagedSite])
+    // 仅发布已通过最终包验证的扩展；缓存失败不影响已验收的软件。
+    if (fs.existsSync(candidate)) {
+      try {
+        const cache = path.join(buildRoot, 'native-cache')
+        fs.rmSync(cache, cleanup)
+        await fs.promises.rename(candidate, cache)
+        console.log('[build] Native cache updated')
+      } catch (error) {
+        console.warn('[build] Native cache unavailable:', error.message)
+      }
+    }
+  }
+  console.log(hardened ? 'Hardened Windows directory:' : 'Portable Windows directory:', output)
 } catch (error) {
   console.error('[build] Failed:', error)
   process.exitCode = 1
+  if (packaging) fs.rmSync(output, cleanup)
+} finally {
+  release()
 }

@@ -19,7 +19,7 @@
 
 ## 1. 开发机首次运行
 
-当前重点平台：Windows x64。安装 **Node.js 22+、pnpm** 即可，**uv 无需手工安装**：首次需要 Python 时自动执行 `uv self version` 检测系统 uv；系统没有 uv 才下载官方二进制到项目 `.tools/uv/`。首次下载需联网，且会校验官方 SHA-256。
+当前重点平台：Windows x64。安装 **Node.js 22.12+、pnpm** 即可，**uv 无需手工安装**：首次需要 Python 时自动执行 `uv self version` 检测系统 uv；系统没有 uv 才下载官方二进制到项目 `.tools/uv/`。首次下载需联网，且会校验官方 SHA-256。
 在 PowerShell 的项目根目录执行：
 
 ~~~powershell
