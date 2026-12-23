@@ -1,38 +1,64 @@
-# Windows x64 打包与验证
+# 打包并交付 Windows x64 应用
 
-| 命令 | 产物 | 使用场景 |
+确认应用能在开发环境启动。在 Windows x64 构建机上安装 Node.js 22.12+、pnpm 和 Visual Studio Build Tools，选择“使用 C++ 的桌面开发”工作负载及 Windows SDK。只做普通测试包时可以跳过 C++ 工具链。
+
+## 选择构建命令
+
+先关闭正在运行的旧版应用。在项目根目录运行 `pnpm install`，然后选择一个命令。
+
+| 目标 | 命令 | 输出目录 |
 | --- | --- | --- |
-| `pnpm build` | `dist/win-unpacked/` | 默认加固版，首次编译后端，后续自动复用已验证的原生扩展 |
-| `pnpm build:full` | `dist/win-unpacked/` | 加固版，忽略原生缓存并强制重新编译后端 |
-| `pnpm build:plain` | `dist/plain/win-unpacked/` | 普通测试包，保留应用源码，跳过 Nuitka 和 Electron 加固，无需 MSVC |
-| `pnpm clean` | 删除仓库内的 `build/`、`out/` 和 `dist/` | 同时清除原生缓存，保留开发虚拟环境、uv 缓存和用户数据 |
+| 日常发布，优先复用通过验证的原生扩展 | `pnpm build` | `dist/win-unpacked/` |
+| 忽略缓存，强制重新编译 Python 应用包 | `pnpm build:full` | `dist/win-unpacked/` |
+| 快速排查环境或打包问题，保留 Python 应用源码 | `pnpm build:plain` | `dist/plain/win-unpacked/` |
 
-两种目录都要整体复制，运行其中以应用显示名命名的 EXE 文件。构建前先关闭正在运行的对应版本。构建和清理共享 Windows 命名管道锁，同一工作目录一次只能运行其中一个命令。
+只有前两种命令会执行 Nuitka 编译或缓存复用、Electron 入口混淆和成品审计。**普通包仅供测试**。两类输出互相独立，共用构建中间目录，同一工作目录不能同时构建或清理。
 
-## Python 运行时
+## 验收与交付
 
-构建脚本按 `backend/.python-version` 查找 uv 管理的标准 CPython，排除已激活的虚拟环境，缓存缺失时才安装。脚本读取解释器的 `sys.base_prefix` 和 Windows 实际加载的 DLL 路径，直接在 `build/backend/runtime` 中组装副本，避免 Windows 锁定 DLL 后重命名整个目录。生产依赖只安装到副本。
+1. 确认命令成功退出，终端显示本次构建的输出目录。若构建失败，磁盘上可能仍有上一次的产物。
+2. 复制或压缩**整个 `dist/win-unpacked/` 目录**。在另一台 Windows x64 电脑解压，双击以应用显示名命名的 EXE。目标电脑无需安装 Node.js、Python 或 uv。
+3. 确认窗口可用、Python 状态变为 `ready`，再执行一项实际业务操作。关闭窗口，确认应用启动的后端随之退出。使用硬件、厂商 DLL 或模型的项目，还需验证对应设备与资源。
+4. 保留已验收的发布目录。运行 `pnpm clean` 会删除当前项目的 `build/`、`out/` 和 `dist/`，包括两类产物和原生编译缓存。它会保留开发环境、uv 缓存和用户数据。
 
-清理完成后生成 `manifest.json`，记录解释器路径、请求版本、实际 DLL 相对路径和后端包名。打包前后均在受限 PATH 下检查实际加载的 DLL、标准库、原生依赖和 FastAPI 路由。可单独复查交付目录。
+## 单独复查成品
 
-~~~powershell
+下面的命令在构建机的项目根目录执行。第一条检查实际加载的解释器、DLL 与模块位置。第二条验证后端握手、鉴权、HTTP、WebSocket、日志和停机。第三条启动真实 Electron，验证 Vue 挂载、Preload 通信及日志写入。最后一条会强制结束**测试启动的 Electron 进程**，检查 Python 能否独立退出。
+
+```powershell
 node scripts/verify-runtime.mjs dist/win-unpacked/resources/backend
 node scripts/smoke/backend.mjs
 node scripts/smoke/electron.mjs
 node scripts/smoke/parent-exit.mjs
-~~~
+```
 
-如果报告 DLL 缺失或版本不符，先检查 `uv python find --system --managed-python --no-project --no-python-downloads 3.12` 的输出，按项目配置替换版本号。不要从其他 Python 安装目录单独拷贝 DLL。若提示 `EPERM`，先关闭占用目标目录的程序，再重新构建。
+加固构建已自动执行前三项。[Windows CI](../.github/workflows/quality.yml) 另外执行父进程退出测试，检查普通包与加固包互不覆盖，并比较增量构建命中的原生扩展。CI 只上传加固版。
 
-## 默认加固与增量编译
+普通包可用以下两条命令补做进程测试。显式传入路径可以避免误测之前的加固版。
 
-在 Windows x64 上安装 Visual Studio Build Tools 的“使用 C++ 的桌面开发”工作负载及 Windows SDK。Nuitka 由 `backend/pyproject.toml` 的 `dev` 依赖组管理。`uv sync --project backend` 会安装编译器，加固构建也会自动同步该组。编译时优先使用 `backend/.venv`，仅在开发解释器与发行解释器的原生扩展 ABI 不匹配时，才用目标解释器在临时目录同步同一组依赖。两种发行包均排除 Nuitka。建议先用模板默认的 Python 3.12 验证。
+```powershell
+node scripts/smoke/backend.mjs dist/plain/win-unpacked/resources/backend
+node scripts/smoke/electron.mjs dist/plain/win-unpacked
+```
 
-- 以已安装的应用包为输入，与仓库源码逐文件比对，编译为 `sample_backend*.pyd`。保留两个固定的 Python 启动文件以支持 `python -IB -m sample_backend`。检查编译报告的模块覆盖及编译前后 FastAPI 的 OpenAPI 定义。
-- Electron 将 Main 和 Preload 构建为 CJS 并混淆入口。打包后读取 EXE 的五项 fuse 设置与 ASAR 完整性记录，核对归档文件、分块哈希及两个入口。再运行打包后端和 Electron 冒烟测试。
-- 以上验证全部通过后更新 `build/native-cache`。仅改前端可复用原生扩展，仍会重新组装运行时、构建前端并执行验收。后端源码、生产依赖、解释器、构建脚本或编译配置变化时重编。缓存损坏或缺少报告时自动重编。缓存仅供本地可信工作目录使用。
-- 编译与混淆降低直接读取源码的便利性，不能代替签名、密钥管理或访问控制。第三方 Python 依赖仍可包含源码。
+## 构建过程与缓存
 
-定制时，应用包的 `_entry.py` 由构建保留。新增非 Python 资源时更新 `scripts/lib/compile-backend.py` 的文件清单。更换示例路由或服务时同步更新 `scripts/lib/check-backend.py`、`scripts/verify-runtime.mjs` 及冒烟测试。引入额外的 Main 外部依赖时同步调整 `scripts/hardened.yml` 和 `scripts/lib/release-audit.mjs` 的归档白名单。
+[构建脚本](../scripts/build.mjs)根据 `backend/.python-version` 查找 uv 管理的标准 CPython，绕过已激活的虚拟环境。缺少指定版本时才安装。脚本按解释器实际的 `sys.base_prefix` 和 DLL 路径复制运行时，再将生产依赖和应用包安装到副本。发行目录的 `resources/backend/manifest.json` 记录解释器、版本、DLL 和包名。
 
-跨平台可用 `uv run --project backend python -IB -m unittest discover -s scripts/tests` 验证编译缓存和模块检查。[quality 工作流](../.github/workflows/quality.yml) 在 Windows 上依次执行 `build:full`、`build:plain` 和 `build`，核对两种输出目录、进程启动和缓存命中。仅上传最后生成的加固版。
+Nuitka 属于[开发依赖](dependencies.md)。构建优先复用兼容的开发环境，必要时用发行解释器在临时目录同步编译工具。两类发行包都排除 Nuitka。
+
+| 在构建日志中看到 | 含义 |
+| --- | --- |
+| `Reusing local Python` | 已找到解释器。缺失的依赖仍可能需要下载 |
+| `Native cache hit` | 已核对扩展及编译报告，跳过重复的 Nuitka 编译。仍会组装运行时、构建前端并执行验收 |
+| `Native cache miss` | 首次编译、输入变化或缓存无效。后端源码、生产依赖、解释器、编译配置及相关脚本均参与判断 |
+
+仅在最终包通过验证后才更新 `build/native-cache/`。只在可信的本地工作目录复用它。单独修改前端通常可以命中缓存。
+
+## 增加业务资源时检查什么
+
+- **Python 包**会编译成 `sample_backend*.pyd`，另保留两个固定启动文件供 `python -IB -m sample_backend` 使用。包内的 `_entry.py` 由构建保留。新增资源需安排复制并在[应用包检查](../scripts/lib/compile-backend.py)中明确允许。构建还会核对模块覆盖和编译前后的 OpenAPI 定义。
+- **Electron 主进程**增加外部依赖时，同步核对[打包清单](../scripts/hardened.yml)和[归档审计](../scripts/lib/release-audit.mjs)。加固版会检查 EXE 的五项 fuse 设置、ASAR 完整性和入口文件。
+- **业务数据和日志**写入用户数据目录，避免随发行目录替换而丢失。编译和混淆不能替代代码签名、权限控制和密钥管理，第三方 Python 库仍可能包含源码。
+
+遇到 DLL、目录占用、打包工具或启动问题，按[故障排查](troubleshooting.md)定位。

@@ -63,7 +63,7 @@ assert loaded == expected_dll and loaded.is_relative_to(base), (
 modules = (
     'encodings', 'ctypes', '_ssl', '_sqlite3', 'ssl', 'bz2', 'lzma',
     'pydantic_core', 'fastapi', 'uvicorn', 'loguru',
-    'sample_backend', 'sample_backend.main', 'sample_backend.services.demo_jobs',
+    'sample_backend', 'sample_backend.main', 'sample_backend.services.event_hub',
 )
 for name in modules:
     module = importlib.import_module(name)

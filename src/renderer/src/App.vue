@@ -1,15 +1,13 @@
 <script setup lang="ts">
-import { ref } from 'vue'
-import AppSidebar from './components/AppSidebar.vue'
-import HomeView from './views/HomeView.vue'
-import type { PageId } from './navigation'
+import BackendNotice from './components/BackendNotice.vue'
+import { useBackendConnection } from './composables/useBackendConnection'
+import Workspace from './demo/Workspace.vue'
 
-const activePage = ref<PageId>('overview')
+const { status, diagnostic, retrying, retry } = useBackendConnection()
 </script>
 
 <template>
-  <div class="layout">
-    <AppSidebar :active-page="activePage" @navigate="activePage = $event" />
-    <HomeView :active-page="activePage" />
-  </div>
+  <Workspace :status="status">
+    <BackendNotice :status="status" :diagnostic="diagnostic" :retrying="retrying" @retry="retry" />
+  </Workspace>
 </template>

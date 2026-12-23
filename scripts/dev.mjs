@@ -23,35 +23,34 @@ try {
 const combinedMode = process.argv.includes('--combined') || process.platform !== 'win32'
 
 if (!combinedMode) {
-const packageRunner = (process.env.npm_config_user_agent ?? '').startsWith('pnpm/')
-  ? 'pnpm run'
-  : 'npm run'
+  const packageRunner = (process.env.npm_config_user_agent ?? '').startsWith('pnpm/')
+    ? 'pnpm run'
+    : 'npm run'
 
-for (const [title, script] of [
-  ['Python backend', 'dev:backend'],
-  ['Electron frontend', 'dev:frontend'],
-]) {
-  const powershell = windowsTerminalScript({
-    workingDirectory: root,
-    command: packageRunner + ' ' + script,
-    title,
-  })
-  // PowerShell -EncodedCommand 需 UTF-16LE，保证包含特殊字符的路径正确传递。
-  const encoded = Buffer.from(powershell, 'utf16le').toString('base64')
-  const result = spawnSync(
-    'powershell.exe',
-    ['-NoProfile', '-NonInteractive', '-EncodedCommand', encoded],
-    { cwd: root, stdio: 'inherit' },
-  )
+  for (const [title, script] of [
+    ['Python backend', 'dev:backend'],
+    ['Electron frontend', 'dev:frontend'],
+  ]) {
+    const powershell = windowsTerminalScript({
+      workingDirectory: root,
+      command: packageRunner + ' ' + script,
+      title,
+    })
+    // PowerShell -EncodedCommand 需 UTF-16LE，保证包含特殊字符的路径正确传递。
+    const encoded = Buffer.from(powershell, 'utf16le').toString('base64')
+    const result = spawnSync(
+      'powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-EncodedCommand', encoded],
+      { cwd: root, stdio: 'inherit' },
+    )
 
-  if (result.error || result.status !== 0) {
-    console.error('Failed to open the ' + title + ' terminal.', result.error ?? '')
-    process.exit(result.status || 1)
+    if (result.error || result.status !== 0) {
+      console.error('Failed to open the ' + title + ' terminal.', result.error ?? '')
+      process.exit(result.status || 1)
+    }
   }
-}
 
-console.log('Opened separate terminal windows for Python and Electron.')
-
+  console.log('Opened separate terminal windows for Python and Electron.')
 } else {
   // One console on macOS/Linux, or opt in using --combined on Windows.
   const children = []

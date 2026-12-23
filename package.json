@@ -19,6 +19,7 @@
     "python:use": "node scripts/python.mjs use",
     "python:info": "node scripts/python.mjs info",
     "python:list": "node scripts/python.mjs list",
+    "check": "pnpm run typecheck && pnpm run test:scripts && pnpm run test:backend",
     "typecheck": "vue-tsc --noEmit -p tsconfig.web.json && tsc --noEmit -p tsconfig.node.json",
     "test:backend": "node scripts/python.mjs test",
     "build": "node scripts/build.mjs",

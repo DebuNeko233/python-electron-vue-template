@@ -23,15 +23,13 @@ jobs:
         run: |
           $archive = npm pack --silent
           if ($LASTEXITCODE -ne 0) { throw "npm pack failed" }
-          npx --yes "./$archive" create orbit-desk --backend orbit_service_backend --app-id dev.orbit.desk --yes
+          npx --yes "./$archive" create orbit-desk --preset minimal --backend orbit_service_backend --app-id dev.orbit.desk --yes
           if ($LASTEXITCODE -ne 0) { throw "Creation failed" }
           node scripts/project.mjs configure orbit-desk --product "星河工具 Pro" --width 1280 --height 800 --yes
       - working-directory: orbit-desk
         run: pnpm install --no-lockfile
       - working-directory: orbit-desk
-        run: pnpm test:backend
-      - working-directory: orbit-desk
-        run: pnpm test:scripts
+        run: pnpm check
       - working-directory: orbit-desk
         run: pnpm build
       - name: Check the renamed executable and native package

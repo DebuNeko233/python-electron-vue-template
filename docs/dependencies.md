@@ -1,78 +1,57 @@
-# 依赖管理：不提交 lock 文件的模板模式
+# 管理依赖和 Python 版本
 
-此仓库定位为可以直接复用的**起始模板**。按你的要求，优先使用 **兼容版本范围**，而不是把某次安装的全部间接依赖锁死并提交到 Git。
+开发和打包读取同一份依赖声明。先判断发布后是否需要这个包，再决定把它放在哪里。
 
-## 实际策略
+| 用途 | 声明位置 | 例子 |
+| --- | --- | --- |
+| 应用运行时的 JavaScript 库 | `package.json` 的 `dependencies` | Vue、ws |
+| 前端编译、类型检查和打包工具 | `package.json` 的 `devDependencies` | Vite、TypeScript、electron-builder |
+| 发行版的 Python 依赖 | `backend/pyproject.toml` 的 `[project].dependencies` | FastAPI、Loguru |
+| Python 测试和编译工具 | 同一文件的 `[dependency-groups].dev` | pytest、httpx2、Nuitka |
+| 开发与打包使用的 Python 版本 | `backend/.python-version` | `3.12` |
 
-| 部分 | 声明位置 | Lock 文件策略 | 安装方式 |
-| --- | --- | --- | --- |
-| Vue / Electron / Node 依赖 | `package.json` | **禁用** `pnpm-lock.yaml`（`pnpm-workspace.yaml` 中设置 `lockfile: false`） | `pnpm install` |
-| Python 运行时、测试及构建依赖 | `backend/pyproject.toml` | 不提交 `backend/uv.lock`；uv 项目命令在本地**可能自动生成**，并由 `.gitignore` 忽略 | `uv sync --project backend` |
-| Python 解释器版本 | `backend/.python-version` | 与依赖锁文件无关 | `pnpm python:use 3.12` |
-| 绿色软件 | `scripts/build.mjs` | 采用**构建时解析的依赖集合**；构建期间的 `uv.lock` 只用于保持同一次构建内的解析一致 | `pnpm build` |
+加固包对 Main 进程的外部模块有额外限制。添加需要随包分发的 Node 依赖或 Python 原生库时，查看[打包与资源检查](portable-build.md)。
 
-`pnpm install` 不读取、也不生成 `pnpm-lock.yaml`。
-`uv sync` / `uv run` / `uv export` 仍是 uv 的标准项目命令，会维护本地 `backend/uv.lock`；它不属于需要提交的源码。
-如果要**连本地 uv.lock 都不生成**，就需要放弃 uv 的项目同步工作流，改用另一套 pip 接口；本模板没有这样做，以免破坏现有版本切换和打包。
+## 安装或更新
 
-Nuitka 仅在 `backend/pyproject.toml` 的 `[dependency-groups].dev` 中指定版本。运行 `uv sync --project backend` 后可用 `uv run --project backend python -m nuitka --version` 查看。构建时使用 `uv export --no-dev` 导出生产依赖，并在打包前后检查 Nuitka 未进入发行环境。
+在项目根目录执行 `pnpm install` 和 `pnpm run setup` 可同步两端开发环境。后者会调用 uv，**保留命令中的 `run`**，避免调用 pnpm 自身的安装命令。
 
-FastAPI 的 TestClient 使用开发依赖 `httpx2`。2.18 系列要求 Python 3.11 及以上，因此 Python 3.10 继续使用 2.14 系列。升级时在默认环境和最低支持版本分别验证。以下命令使用临时环境，不改动 `backend/.venv`。
+下表的 `NAME` 请替换成实际包名，按需要选一条执行。
 
-~~~powershell
+| 操作 | JavaScript | Python |
+| --- | --- | --- |
+| 添加运行依赖 | `pnpm add NAME` | `uv add --project backend NAME` |
+| 添加开发依赖 | `pnpm add -D NAME` | `uv add --project backend --dev NAME` |
+| 在现有范围内更新指定包 | `pnpm update NAME` | `uv lock --project backend --upgrade-package NAME` 后执行 `pnpm run setup` |
+
+只有项目本地 uv 时，可直接编辑 `backend/pyproject.toml`，再运行 `pnpm run setup`。需要使用 uv 子命令时，将表中的 `uv` 替换为[实际可执行文件路径](uv-bootstrap.md)。
+
+## 更换解释器
+
+先关闭开发后端和占用虚拟环境的调试器。下例切换到 Python 3.11。
+
+```powershell
+pnpm python:list
+pnpm python:use 3.11
+pnpm python:info
+```
+
+`python:use` 会**删除并重建 `backend/.venv`**，写入新的版本声明，下次打包也使用该版本。请将代码、模型和用户数据保存在虚拟环境之外。若通过 `pnpm configure` 只改了版本声明，运行 `pnpm run setup` 同步后再检查实际版本。
+
+## 升级后验证
+
+在项目根目录运行 `pnpm check`，它会依次执行类型检查、脚本测试和后端测试。遇到失败时，可以单独运行对应的 `pnpm typecheck`、`pnpm test:scripts` 或 `pnpm test:backend`。
+
+如果继续支持 Python 3.10，还要验证最低版本。模板为 3.10 选择 httpx2 2.14 系列，为 3.11 及以上选择 2.18 系列。下面的测试使用临时环境，不会替换开发用的 `.venv`。
+
+```powershell
 uv run --isolated --project backend --python 3.10 --group dev pytest -q backend/tests
-~~~
+```
 
-## 添加依赖
+发布前在 Windows x64 运行 `pnpm build`。构建脚本用 `uv export --no-dev` 导出生产依赖，并检查发行运行时中没有 Nuitka。
 
-前端：
+## 为什么不同机器可能解析到不同版本
 
-~~~powershell
-pnpm add <package>
-pnpm add -D <dev-package>
-~~~
+`pnpm-workspace.yaml` 通过 `lockfile: false` 禁用 pnpm 锁文件。uv 可以维护本地 `backend/uv.lock`，Git 会忽略它。只更新本地 uv 锁文件不会改变其他机器的安装结果。需要依赖某个修复时，在依赖声明中提高最低版本，并提交声明和相关代码。
 
-后端：
-
-~~~powershell
-uv add --project backend <package>
-uv add --project backend --dev <test-package>
-~~~
-
-仅提交 `package.json` 或 `backend/pyproject.toml` 及代码修改。
-日志、缓存、`node_modules`、`.venv`、本地 uv 锁文件不进入 Git。
-
-## 升级到兼容范围内的新版
-
-~~~powershell
-pnpm update
-uv lock --project backend --upgrade
-uv sync --project backend --group dev
-
-pnpm test:backend
-pnpm typecheck
-pnpm build
-~~~
-
-如果某个最新版修改了最低 Node/Python 版本或导致接口不兼容，就停留在已验证的版本范围，**不要无条件执行 `pnpm up --latest` 并直接发布**。
-
-目前建议以 Node.js 22.12 及以上版本为开发基线；Python 声明支持 3.10 及以上，但对自己要支持的目标版本仍应逐一运行测试。更新框架主版本时先看 `vue-tsc`、TypeScript、Vite 和 Electron 的兼容性。
-
-## 不使用 lock 文件的代价
-
-此策略适合快速创建新项目和试用较新的兼容依赖；但需要知道：
-
-- 同一提交在不同日期解析到的补丁/次版本，**可能不同**。
-- 离线重新安装不一定成功；它依赖本机已有缓存。
-- 只运行测试不能证明未来所有未发布/新版依赖都兼容。
-- 有供应链、审计和严格可复现要求的正式项目，应考虑恢复仓库级 lock 文件、依赖审计及发布时产物归档。
-
-模板的 Git Tag 只能固定**源码**，不保证不带锁文件时每次重新构建出的二进制完全一致；如果需要长期保存一个稳定发行版本，应同时归档当时通过测试的构建产物。
-
-## 测试门槛
-
-`quality.yml` 每次在 Windows 和 Linux 重新解析依赖，验证后端接口、类型检查；Windows 还构建独立 Python 与 Electron 绿色软件、执行 HTTP/WebSocket/菜单/进程清理的完整测试。
-
-## uv 如何安装？
-
-开发机无需预装 uv：由 `scripts/uv-bootstrap.mjs` 先执行 `uv self version`，缺失时自动下载官方 uv 二进制到被 Git 忽略的 `.tools/uv/`。详情见 [uv 自动引导](uv-bootstrap.md)。目标电脑只运行内置 Python，不依赖 uv。
+同一提交在不同日期安装时可能得到不同的兼容版本。发布时建议保存通过验收的完整目录和实际依赖版本。业务项目如需可复现构建，应统一调整锁文件、忽略规则和 CI 安装参数。

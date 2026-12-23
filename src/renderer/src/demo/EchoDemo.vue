@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { echoMessage } from '../services/backend-api'
+import { echoMessage } from './backend-api'
 import { createLogger } from '../services/logger'
 
-defineProps<{ ready: boolean }>()
+const props = defineProps<{ ready: boolean }>()
 
 const input = ref('Hello from Vue!')
 const result = ref('还没有发送请求')
@@ -12,7 +12,7 @@ const sending = ref(false)
 const log = createLogger('EchoDemo')
 
 async function send(): Promise<void> {
-  if (sending.value) return
+  if (!props.ready || sending.value || !input.value.trim()) return
   sending.value = true
   error.value = ''
   try {

@@ -9,6 +9,7 @@ import appConfig from '../shared/app-config.json'
 import { BackendManager } from './backend-manager'
 import { EventStream } from './event-stream'
 import { installLogging } from './logging'
+import { runPackagedSmokeTest, runParentExitSmokeTest } from './packaged-smoke'
 import type { BackendStatus } from '../shared/bridge'
 
 const mainDirectory = path.dirname(fileURLToPath(import.meta.url))
@@ -186,142 +187,19 @@ app.on('before-quit', (event) => {
   })
 })
 
-/**
- * Exercise the actual packaged Electron executable without opening a window.
- * CI runs this after bundling, so it catches missing resources and startup bugs
- * that testing python.exe alone cannot catch.
- */
-async function runPackagedSmokeTest(): Promise<void> {
-  let exitCode = 1
-  let pythonPid: number | null = null
-  let failure = ''
-  try {
-    if (!app.isPackaged) throw new Error('Packaged smoke test requires a release build')
-    // 窗口可能先于 Python 可用，实际并发发出首个请求。
-    const [, health] = await Promise.all([
-      backend.start(),
-      backend.request('GET', '/api/health') as Promise<{ status: string }>,
-    ])
-    pythonPid = backend.ownedPid
-    if (backend.status !== 'ready') throw new Error('Python did not report READY')
-    if (health.status !== 'ready') throw new Error('Python health check failed')
-    const echo = await backend.request('POST', '/api/echo', { message: 'Electron smoke test' }) as {
-      message: string
-    }
-    if (echo.message !== 'Electron smoke test') throw new Error('Python HTTP echo mismatch')
-    // Also exercise the actual Vue sidebar, not just the Python transport.
-    registerIpc()
-    const browser = createWindow(false)
-    const result: unknown = await browser.webContents.executeJavaScript(
-      `(async () => {
-        const buttons = [...document.querySelectorAll('aside nav button')]
-        const expected = ['应用概览', 'HTTP 示例', '实时任务', 'IPC 示例']
-        if (buttons.length !== expected.length) {
-          throw new Error('Expected four sidebar buttons')
-        }
-
-        for (let index = 0; index < buttons.length; index++) {
-          buttons[index].click()
-          await new Promise((resolve) => setTimeout(resolve, 30))
-          const title = document.querySelector('h1')?.textContent?.trim()
-          const selected = document.querySelectorAll('aside nav button[aria-current="page"]')
-          if (title !== expected[index] || selected.length !== 1 ||
-              selected[0] !== buttons[index]) {
-            throw new Error('Sidebar did not navigate to ' + expected[index])
-          }
-        }
-
-        // The task component must remain mounted when switching between tabs.
-        buttons[2].click()
-        await new Promise((resolve) => setTimeout(resolve, 30))
-        const task = document.querySelector('#tasks')
-        const start = task?.querySelector('button')
-        if (!start) throw new Error('Task page has no start button')
-        start.click()
-
-        const deadline = Date.now() + 8_000
-        while (!task?.querySelector('.small')?.textContent?.includes('Task ID:')) {
-          if (Date.now() > deadline) throw new Error('Task did not start')
-          await new Promise((resolve) => setTimeout(resolve, 100))
-        }
-        const taskId = task.querySelector('.small').textContent
-        buttons[1].click()
-        await new Promise((resolve) => setTimeout(resolve, 30))
-        buttons[2].click()
-        await new Promise((resolve) => setTimeout(resolve, 30))
-        if (task.querySelector('.small')?.textContent !== taskId) {
-          throw new Error('Task state was discarded when navigating')
-        }
-        return 'Navigation and task state OK'
-      })()`,
-      true,
-    )
-    // Exercise Renderer → Preload → Main → electron.log, not just console output.
-    await browser.webContents.executeJavaScript(
-      "window.desktop.logging.write('info', 'SmokeTest', 'Renderer log IPC roundtrip')",
-      true,
-    )
-    const electronLog = path.join(app.getPath('userData'), 'data', 'logs', 'electron.log')
-    if (!fs.readFileSync(electronLog, 'utf8').includes('[renderer:SmokeTest] Renderer log IPC roundtrip')) {
-      throw new Error('Renderer log was not persisted into electron.log')
-    }
-    console.info('Packaged Electron and Python communication succeeded:', result)
-    exitCode = 0
-  } catch (error) {
-    failure = String(error)
-    console.error('Packaged Electron smoke test failed:', error)
-  } finally {
-    await backend.stop()
-    const report = process.env.APP_SMOKE_REPORT
-    if (report) {
-      try {
-        fs.writeFileSync(report, JSON.stringify({ exitCode, pythonPid, failure }), 'utf8')
-      } catch (error) {
-        console.error('Could not write smoke test report:', error)
-        exitCode = 1
-      }
-    }
-    app.exit(exitCode)
-  }
-}
-
-/**
- * The companion integration test kills this Electron process with taskkill /F,
- * WITHOUT terminating its children. The Python parent watchdog must detect
- * that exit and shut down independently.
- */
-async function runParentExitSmokeTest(): Promise<void> {
-  try {
-    if (!app.isPackaged) throw new Error('Requires a packaged Electron executable')
-    const report = process.env.APP_SMOKE_REPORT
-    if (!report) throw new Error('Missing APP_SMOKE_REPORT')
-    await backend.start()
-    if (backend.status !== 'ready' || !backend.ownedPid) {
-      throw new Error('Python backend failed to start')
-    }
-    fs.writeFileSync(report, JSON.stringify({ pythonPid: backend.ownedPid }), 'utf8')
-    // Keep the main process alive until the test kills it using taskkill /F.
-    setInterval(() => {}, 5_000)
-  } catch (error) {
-    console.error('Parent-exit test setup failed:', error)
-    await backend.stop()
-    app.exit(1)
-  }
-}
-
 // 冒烟测试只在 CI 打包程序中运行；正常启动才创建可见窗口和后端连接。
 app.whenReady().then(() => {
   if (!app.hasSingleInstanceLock()) return
   installLogging()
   if (process.argv.includes('--smoke-parent-exit')) {
-    void runParentExitSmokeTest()
-    return
-  }
-  if (process.argv.includes('--smoke-test')) {
-    void runPackagedSmokeTest()
+    void runParentExitSmokeTest(backend)
     return
   }
   registerIpc()
+  if (process.argv.includes('--smoke-test')) {
+    void runPackagedSmokeTest(backend, () => createWindow(false))
+    return
+  }
   createWindow()
   void startBackend()
 })

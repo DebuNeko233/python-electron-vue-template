@@ -81,14 +81,6 @@ async function test() {
   const unauthorized = await fetch(base + '/api/health')
   if (unauthorized.status !== 401) throw new Error('Missing session authentication')
 
-  const echo = await fetch(base + '/api/echo', {
-    method: 'POST',
-    headers: { 'x-session-token': token, 'content-type': 'application/json' },
-    body: JSON.stringify({ message: 'offline release' }),
-  })
-  if ((await echo.json()).message !== 'offline release') {
-    throw new Error('Packaged HTTP echo failed')
-  }
   await checkWebSocket(base.replace('http:', 'ws:') + '/ws/events')
 
   // 与业务会话令牌不同，停机接口必须使用专用控制令牌。

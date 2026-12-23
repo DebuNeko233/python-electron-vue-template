@@ -8,26 +8,23 @@ from fastapi.responses import JSONResponse
 from loguru import logger
 
 from .api.control import router as control_router
+from .api.demo import router as demo_router
 from .api.routes import router as api_router
 from .api.websocket import router as websocket_router
 from .core.config import session_token
 from .core.logging import configure_logging
-from .services.demo_jobs import DemoJobs
 from .services.event_hub import EventHub
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # 生命周期内初始化任务和事件中心，确保不同 app 实例相互隔离。
+    # 每个应用持有自己的事件中心，业务路由可以在各自的生命周期里复用它。
     configure_logging()
     app.state.events = EventHub()
-    app.state.jobs = DemoJobs(app.state.events.publish)
     logger.info("FastAPI is starting")
     try:
         yield
     finally:
-        # 先停任务，再关闭事件中心，避免退出时任务仍在广播。
-        await app.state.jobs.close()
         await app.state.events.close()
         logger.info("FastAPI is shutting down")
 
@@ -47,6 +44,7 @@ def create_app() -> FastAPI:
         return await call_next(request)
 
     app.include_router(api_router)
+    app.include_router(demo_router)
     app.include_router(websocket_router)
     app.include_router(control_router)
     return app

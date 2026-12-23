@@ -25,4 +25,4 @@ def configure_logging() -> None:
         backtrace=True,
         diagnose=False,
     )
-    logger.info("Backend logging ready; log directory: {}", log_dir)
+    logger.info("Backend logging ready")

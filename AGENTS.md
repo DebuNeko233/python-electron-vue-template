@@ -1,31 +1,19 @@
 # AI / 人类开发者交接指南（AGENTS.md）
 
-本仓库是一份轻量 **Electron + Vue 3 + TypeScript + Python FastAPI + uv**
-Windows x64 桌面软件样例，不是某个具体业务软件。
+从[开发文档](docs/README.md)进入。生成的项目可能只包含精简首页，先检查实际文件，不假设示例存在。
 
-**目标：别人或 AI 不依赖以往聊天记录，也能读懂、扩展、测试与打包。**
-代码是当前行为的最终依据；文档与代码不一致时先检查实际实现并修正文档。
+## 接手顺序
 
-## 新接手时先读什么？
-
-1. [快速上手](docs/getting-started.md)：安装、运行、体验每种通信、测试和构建；需要在两个终端分别手动启动时查看 [启动指南](docs/manual-start.md)。
-2. [通信协议](docs/communication.md)：Renderer/Preload/Main/Python 真实调用链与认证边界。
-3. [目录约定](docs/project-structure.md)：每个文件夹的职责。
-4. [完整新增业务练习](docs/extend-features.md)：可复制的 Service → API → TS → Vue → 测试。
-5. [日志规范](docs/logging.md)：Vue/Electron/Python 的日志接口、级别和隐私规则。
-6. [排错手册](docs/troubleshooting.md)：按责任模块定位问题。
-7. [定制与限制](docs/customization.md)：应用标识、资源、依赖、Python 版本。
-8. [uv 自动引导](docs/uv-bootstrap.md)：无系统 uv 时的检测、下载与缓存策略。
-9. [架构说明](docs/architecture.md)：进程所有权、数据目录、运行状态。
-
-先阅读相关代码再改；不要猜测本仓库已经拥有数据库、插件系统或 GPU 构建器。
+1. 在项目根目录运行 `pnpm project:info`。阅读[目录与改动范围](docs/project-structure.md)和[运行架构](docs/architecture.md)。
+2. 修改接口先核对[通信契约](docs/communication.md)。业务开发参考[文本统计教程](docs/extend-features.md)。更换首页先读[示例移除清单](docs/remove-demo.md)。
+3. 运行和排查参阅[启动指南](docs/manual-start.md)、[日志](docs/logging.md)及[故障排查](docs/troubleshooting.md)。发布前按[成品验证](docs/portable-build.md)检查实际 Windows 包。
 
 ## 责任边界（很重要）
 
 | 用户需求 | 应修改的最小范围 |
 | --- | --- |
-| 修改菜单、页面 | `src/renderer/src/navigation.ts`、`App.vue`、`views/`、`components/` |
-| 前端 HTTP 接口 | `src/renderer/src/services/backend-api.ts`，对应的 Python `api/` 与 `services/` |
+| 修改菜单、页面 | `src/renderer/src/App.vue`、`views/HomeView.vue`，示例版另有 `demo/` |
+| 前端 HTTP 接口 | `src/renderer/src/services/`，对应的 Python `api/` 与 `services/` |
 | Python 算法、后台任务 | `backend/src/sample_backend/services/`，并在 `api/` 暴露接口 |
 | WebSocket 事件 | `services/event_hub.py`、Python 业务 Service、前端 `composables/` |
 | 新桌面权限 | `src/main/index.ts`、`src/preload/index.ts`、`src/shared/bridge.ts`、`services/desktop.ts` |
@@ -63,7 +51,7 @@ Windows x64 桌面软件样例，不是某个具体业务软件。
 
 ## 项目配置
 
-通过 `pnpm project:info` 查看项目参数，通过 `pnpm configure` 调整应用名、应用 ID、窗口、应用版本及 Python 版本。模板仓库新增需要随项目分发的文件时更新 `scripts/lib/template-files.json`。新建项目中只保留查看和配置功能。
+通过 `pnpm project:info` 查看项目参数，通过 `pnpm configure` 调整应用名、应用 ID、窗口、应用版本及 Python 版本。模板仓库新增需要随项目分发的文件时更新 `scripts/lib/template-files.json`。示例版生成项目另有 `pnpm demo:remove`，默认预览。精简版无需清理。
 
 ## 常用命令（从仓库根目录执行）
 
@@ -73,9 +61,7 @@ pnpm dev
 pnpm dev:combined
 pnpm dev:backend
 pnpm dev:frontend
-pnpm test:backend
-pnpm test:scripts
-pnpm typecheck
+pnpm check
 pnpm python:info
 pnpm python:use 3.11
 pnpm build
@@ -95,7 +81,7 @@ pnpm build
 修改后：
 1. 检查修改文件是否包含易懂命名、异常处理和必要注释。
 2. 如果改动了 HTTP / WS / IPC，则同步更新两端类型、路由、例子和文档。
-3. 尽可能执行 `pnpm test:backend`、`pnpm typecheck`。
+3. 运行 `pnpm check`。
 4. 改进程、打包或原生依赖时，还要让 Windows `pnpm build` 与相关 smoke 测试通过。
 5. 明确说明实际运行了哪些测试、哪些没有跑；不要把“静态分析通过”说成“离线实机通过”。
 6. 不引入大型框架，不修改无关模块，不隐瞒未实现的功能。

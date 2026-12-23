@@ -36,7 +36,8 @@ export class BackendManager {
   private sessionToken = ''
   private controlToken = ''
   private readyFile = ''
-  private generation = 0
+  // 一轮启动握手及其所有 HTTP 请求共用一个取消信号，停机请求单独发送。
+  private session = new AbortController()
   private startPromise: Promise<void> | null = null
   private stopPromise: Promise<void> | null = null
   private get stopping(): boolean { return this.stopPromise !== null }
@@ -54,10 +55,7 @@ export class BackendManager {
   disconnected(): void {
     if (!app.isPackaged && !this.stopping) this.change('offline')
   }
-  get baseUrl(): string {
-    if (!this.endpoint) throw new Error('Python backend is not ready')
-    return this.endpoint
-  }
+  get baseUrl(): string | null { return this.stopping ? null : this.endpoint || null }
 
   private change(status: BackendStatus): void {
     if (status === 'ready') this.latestError = ''
@@ -82,24 +80,23 @@ export class BackendManager {
     if (this.stopping) return Promise.resolve()
     if (this.startPromise) return this.startPromise
     // 同一轮启动共享握手。退出或重连时，旧任务不能清除新任务的状态。
-    const generation = this.generation
-    const pending = this.startBackend(generation).finally(() => {
+    if (this.session.signal.aborted) this.session = new AbortController()
+    const pending = this.startBackend(this.session.signal).finally(() => {
       if (this.startPromise === pending) this.startPromise = null
     })
     this.startPromise = pending
     return pending
   }
 
-  private async startBackend(generation: number): Promise<void> {
-    const cancelled = () => generation !== this.generation
+  private async startBackend(signal: AbortSignal): Promise<void> {
     // 开发时 Python 由单独终端拥有；Electron 只能连接，绝不能代替用户管理它。
     if (!app.isPackaged) {
       this.endpoint = 'http://127.0.0.1:8765'
       try {
         await this.health()
-        if (!cancelled()) this.change('ready')
+        if (!signal.aborted) this.change('ready')
       } catch {
-        if (cancelled()) return
+        if (signal.aborted) return
         this.latestError = 'Python 开发服务尚未连接。请运行 pnpm dev:backend。'
         this.change('offline')
       }
@@ -151,14 +148,15 @@ export class BackendManager {
     child.on('error', (error: NodeJS.ErrnoException) => {
       failure = new Error('Python launch failed: ' + (error.code ?? 'unknown'))
     })
-    child.once('exit', (code, signal) => {
+    child.once('exit', (code, exitSignal) => {
       if (this.child !== child) return
       this.child = null
       if (this.stopping) return
-      const exit = code === null ? String(signal) : code + ' / 0x' + (code >>> 0).toString(16)
+      const exit = code === null ? String(exitSignal) : code + ' / 0x' + (code >>> 0).toString(16)
       failure = new Error('Python exited (' + exit + ')' + (startupError ? ': ' + startupError : ''))
       this.endpoint = ''
       if (this.currentStatus !== 'starting') {
+        this.session.abort()
         this.latestError = failure.message
         console.error(this.latestError)
         this.change('failed')
@@ -169,7 +167,7 @@ export class BackendManager {
       // 就绪握手不仅验证端口，还校验进程 PID 与本次随机会话 ID。
       const deadline = Date.now() + 30_000
       while (Date.now() < deadline) {
-        if (cancelled()) return
+        if (signal.aborted) return
         if (failure) throw failure
         if (exited(child)) throw new Error('Python exited before becoming ready')
         if (fs.existsSync(this.readyFile)) {
@@ -181,23 +179,23 @@ export class BackendManager {
           this.endpoint = 'http://127.0.0.1:' + ready.port
           // 有就绪文件不等于 HTTP 已可用；健康检查成功后才报告 ready。
           await this.health()
-          if (cancelled()) return
+          if (signal.aborted) return
           if (failure) throw failure
           this.change('ready')
           return
         }
-        await pause(150)
+        await pause(150, undefined, { signal })
       }
       throw new Error('Python startup timeout')
     } catch (error) {
-      if (cancelled()) return
+      if (signal.aborted) return
       const reason = failure ?? error
       await this.stop()
       this.latestError = String(reason)
       this.change('failed')
       throw reason
     } finally {
-      if (!cancelled()) this.removeReadyFile()
+      if (!signal.aborted) this.removeReadyFile()
     }
   }
 
@@ -208,11 +206,12 @@ export class BackendManager {
     }
   }
 
-  async health(): Promise<void> {
-    const response = await fetch(this.baseUrl + '/api/health', {
+  private async health(): Promise<void> {
+    const response = await fetch(this.endpoint + '/api/health', {
       headers: this.sessionToken ? { 'x-session-token': this.sessionToken } : {},
-      signal: AbortSignal.timeout(2_000),
+      signal: AbortSignal.any([this.session.signal, AbortSignal.timeout(2_000)]),
     })
+    await response.body?.cancel()
     if (!response.ok) throw new Error('Python health check failed: ' + response.status)
   }
 
@@ -224,21 +223,24 @@ export class BackendManager {
     const json = body === undefined ? undefined : JSON.stringify(body)
     if (json && json.length > 65_536) throw new Error('Request too large')
     // 首次请求等待本次就绪握手，不能把旧请求重放到重连后的新会话。
-    const generation = this.generation
+    const session = this.session.signal
     if (this.startPromise) await this.startPromise
-    if (this.stopping || generation !== this.generation || this.status !== 'ready') {
+    if (session.aborted || this.stopping || this.status !== 'ready') {
       throw new Error('Python backend is not ready: ' + (this.latestError || this.status))
     }
-    const response = await fetch(this.baseUrl + apiPath, {
+    const signal = AbortSignal.any([session, AbortSignal.timeout(15_000)])
+    const response = await fetch(this.endpoint + apiPath, {
       method,
       headers: {
         ...(this.sessionToken ? { 'x-session-token': this.sessionToken } : {}),
         ...(json === undefined ? {} : { 'content-type': 'application/json' }),
       },
       body: json,
-      signal: AbortSignal.timeout(15_000),
+      signal,
     })
     const result: unknown = await response.json().catch(() => null)
+    // 即使重连恰好发生在解析响应期间，也不能把旧会话结果交给新页面。
+    signal.throwIfAborted()
     if (!response.ok) throw new Error('Python API ' + response.status + ': ' + JSON.stringify(result))
     return result
   }
@@ -246,11 +248,11 @@ export class BackendManager {
   stop(): Promise<void> {
     // 退出和重连同时到达时，所有调用方等待同一轮子进程清理。
     if (this.stopPromise) return this.stopPromise
-    this.generation++
     this.startPromise = null
     this.stopPromise = Promise.resolve().then(() => this.stopBackend()).finally(() => {
       this.stopPromise = null
     })
+    this.session.abort()
     return this.stopPromise
   }
 
@@ -262,11 +264,12 @@ export class BackendManager {
         // 优先请求授权的内部接口优雅关闭；超时后仅终止本进程创建的子进程。
         if (this.endpoint && this.controlToken) {
           try {
-            await fetch(this.endpoint + '/internal/shutdown', {
+            const response = await fetch(this.endpoint + '/internal/shutdown', {
               method: 'POST',
               headers: { 'x-control-token': this.controlToken },
               signal: AbortSignal.timeout(1_500),
             })
+            await response.body?.cancel()
           } catch (error) {
             console.warn('Graceful Python shutdown failed:', error)
           }

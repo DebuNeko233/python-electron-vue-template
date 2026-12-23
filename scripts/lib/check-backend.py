@@ -12,7 +12,7 @@ def snapshot(site, compiled):
     import sample_backend
     from sample_backend import main
     from sample_backend.api import routes
-    from sample_backend.services import demo_jobs
+    from sample_backend.services import event_hub
 
     if hasattr(sample_backend, '__compiled__') != compiled:
         raise RuntimeError('Unexpected backend loader')
@@ -20,7 +20,7 @@ def snapshot(site, compiled):
         binary = Path(sample_backend.__compiled__.extension_filename).resolve()
         if binary.parent != site:
             raise RuntimeError('Native backend outside the bundled site-packages')
-        for module in (main, routes, demo_jobs):
+        for module in (main, routes, event_hub):
             if Path(module.__compiled__.extension_filename).resolve() != binary:
                 raise RuntimeError('Unexpected application module: ' + module.__name__)
     return json.dumps(main.app.openapi(), sort_keys=True, allow_nan=False)

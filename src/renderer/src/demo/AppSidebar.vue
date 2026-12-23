@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import appConfig from '../../../shared/app-config.json'
-import { navigationItems, type PageId } from '../navigation'
+import { navigationItems, type PageId } from './navigation'
 
 defineProps<{ activePage: PageId }>()
 const emit = defineEmits<{ navigate: [page: PageId] }>()

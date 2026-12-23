@@ -11,8 +11,6 @@ from pathlib import Path
 import uvicorn
 from loguru import logger
 
-from .main import app
-
 
 def watch_parent(parent_pid: int, request_stop, done: threading.Event) -> None:
     """Observe the actual parent handle on Windows, not a reusable PID alone."""
@@ -55,6 +53,9 @@ def watch_parent(parent_pid: int, request_stop, done: threading.Event) -> None:
 
 
 async def run_managed(port: int) -> None:
+    # 开发模式让 Uvicorn 工作进程导入应用，避免热重载监控进程也初始化 FastAPI。
+    from .main import app
+
     # 打包模式传入 port=0，交由系统选择空闲端口。
     config = uvicorn.Config(app, host="127.0.0.1", port=port, log_config=None, access_log=False)
     server = uvicorn.Server(config)

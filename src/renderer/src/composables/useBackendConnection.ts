@@ -1,5 +1,3 @@
-/** Subscribe once per page and share connection state with its child components. */
-
 import { onMounted, onUnmounted, ref } from 'vue'
 import type { BackendStatus } from '../../../shared/bridge'
 
@@ -7,43 +5,43 @@ export function useBackendConnection() {
   const status = ref<BackendStatus>('starting')
   const diagnostic = ref('')
   const retrying = ref(false)
-  // 监听仅在页面挂载期间有效，卸载时需要清理。
+  const backend = window.desktop.backend
   let unsubscribe: (() => void) | undefined
+  let revision = 0
 
-  async function refreshDiagnostics(): Promise<void> {
-    try {
-      diagnostic.value = await window.desktop.backend.diagnostics()
-    } catch {
-      diagnostic.value = '无法读取后端诊断信息'
-    }
+  // 快照与诊断都是异步请求。只采用最新一次状态通知对应的响应。
+  async function update(next: BackendStatus): Promise<void> {
+    const current = ++revision
+    status.value = next
+    diagnostic.value = ''
+    if (next !== 'offline' && next !== 'failed') return
+    const message = await backend.diagnostics().catch(() => '无法读取后端诊断信息')
+    if (current === revision) diagnostic.value = message
   }
 
   async function retry(): Promise<void> {
-    // 防止重复点击产生并发重试；Main 端还会额外合并重复请求。
     if (retrying.value) return
     retrying.value = true
+    const current = ++revision
     diagnostic.value = ''
     try {
-      await window.desktop.backend.retry()
+      await backend.retry()
     } catch (error) {
-      diagnostic.value = String(error)
+      if (current === revision) diagnostic.value = String(error)
     } finally {
       retrying.value = false
-      if (status.value !== 'ready') await refreshDiagnostics()
     }
   }
 
   onMounted(async () => {
-    unsubscribe = window.desktop.backend.onStatus((nextStatus) => {
-      status.value = nextStatus
-      if (nextStatus === 'offline' || nextStatus === 'failed') void refreshDiagnostics()
-      if (nextStatus === 'ready') diagnostic.value = ''
-    })
-    // 先订阅再获取快照，避免挂载过程中错过状态推送。
-    status.value = await window.desktop.backend.status()
-    if (status.value !== 'ready') await refreshDiagnostics()
+    const current = revision
+    unsubscribe = backend.onStatus(update)
+    const initial = await backend.status().catch(() => 'failed' as const)
+    if (current === revision) await update(initial)
   })
-
-  onUnmounted(() => unsubscribe?.())
+  onUnmounted(() => {
+    revision++
+    unsubscribe?.()
+  })
   return { status, diagnostic, retrying, retry }
 }
