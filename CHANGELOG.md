@@ -7,7 +7,7 @@
 ### Windows 打包和进程管理
 
 - 修复已激活虚拟环境干扰 uv 选取解释器、CPython DLL 缺失和运行时目录重命名失败。打包和清理互斥，打包前后检查独立运行时。
-- 新增[可选加固与增量编译](docs/portable-build.md)，保留默认绿色包命令及输出目录。构建工具需要 Node.js 22.12 或更新版本。
+- `pnpm build` 默认[增量加固](docs/portable-build.md)，构建机需要 MSVC 和 Windows SDK。`pnpm build:full` 强制重新编译后端，`pnpm build:plain` 将含应用源码的测试包输出到 `dist/plain/win-unpacked/`。构建工具需要 Node.js 22.12 或更新版本。
 - 首次请求等待 Python 就绪，退出和重连共用停机操作。合并终端模式保留正常退出码，非 Windows 下清理本次启动的进程组。
 
 ### 仓库名称更新

@@ -16,8 +16,8 @@
     "typecheck": "vue-tsc --noEmit -p tsconfig.web.json && tsc --noEmit -p tsconfig.node.json",
     "test:backend": "node scripts/python.mjs test",
     "build": "node scripts/build.mjs",
-    "build:hardened": "node scripts/build.mjs --hardened",
     "build:full": "node scripts/build.mjs --full",
+    "build:plain": "node scripts/build.mjs --plain",
     "clean": "node scripts/clean.mjs",
     "electron:setup": "node scripts/ensure-electron.mjs",
     "test:scripts": "node --test"

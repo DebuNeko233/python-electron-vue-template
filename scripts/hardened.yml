@@ -1,6 +1,4 @@
 extends: ./electron-builder.yml
-directories:
-  output: dist/hardened
 extraMetadata:
   main: ./out/main/index.cjs
 electronFuses:

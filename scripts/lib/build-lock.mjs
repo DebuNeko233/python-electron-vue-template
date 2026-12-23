@@ -14,7 +14,7 @@ export async function acquireBuildLock(root) {
     await once(server, 'listening')
   } catch (error) {
     if (error.code !== 'EADDRINUSE' && error.code !== 'EACCES') throw error
-    throw new Error('无法锁定构建目录，请检查是否正在运行 build、build:hardened 或 clean。', { cause: error })
+    throw new Error('无法锁定构建目录，请检查是否正在运行 build、build:full、build:plain 或 clean。', { cause: error })
   }
   return () => server.close()
 }

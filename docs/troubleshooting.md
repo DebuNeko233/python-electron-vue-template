@@ -94,13 +94,17 @@ node scripts/smoke/parent-exit.mjs
 
 依次测试包内 Python、真实 Electron 调用及异常退出。它们不会自动覆盖 CUDA、摄像头驱动、厂商 SDK。
 
+## 打包时找不到 MSVC
+
+`pnpm build` 和 `pnpm build:full` 使用 Nuitka 编译后端。在构建机上安装 Visual Studio Build Tools 的“使用 C++ 的桌面开发”工作负载及 Windows SDK。只需本地测试时可执行 `pnpm build:plain`，在 `dist/plain/win-unpacked/` 查看含应用源码的普通包。
+
 ## pnpm build 为什么会联网？
 
 `scripts/build.mjs` 优先复用 uv 管理的 Python。相同版本应显示
 `[build] Reusing local Python: ...`；
 本机首次安装该版本仍需要下载一次。
 
-这不等于所有依赖都永远不联网：缺少的 Electron、Python Wheel 或 npm/uv 缓存仍可能触发下载。
+这不等于所有依赖都永远不联网：缺少的 Nuitka、Electron、Python Wheel 或 npm/uv 缓存仍可能触发下载。
 `pnpm clean` 不清理全局 uv 缓存。
 
 ## 日志放在哪里？

@@ -99,14 +99,15 @@ function preparePythonRuntime() {
 }
 
 const args = process.argv.slice(2)
-if (args.length && (args.length !== 1 || !['--hardened', '--full'].includes(args[0]))) {
-  throw new Error('Usage: node scripts/build.mjs [--hardened | --full]')
+if (args.length && (args.length !== 1 || !['--plain', '--full'].includes(args[0]))) {
+  throw new Error('Usage: node scripts/build.mjs [--plain | --full]')
 }
-const hardened = args.length === 1
+// 默认及 --full 都构建正式版，只有 --plain 保留应用源码。
+const hardened = args[0] !== '--plain'
 const candidate = path.join(buildRoot, 'native-cache.next')
 const output = hardened
-  ? path.join(root, 'dist', 'hardened', 'win-unpacked')
-  : path.join(root, 'dist', 'win-unpacked')
+  ? path.join(root, 'dist', 'win-unpacked')
+  : path.join(root, 'dist', 'plain', 'win-unpacked')
 const releaseBackend = path.join(output, 'resources', 'backend')
 const cleanup = { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }
 const reference = path.join(buildRoot, 'openapi-reference.json')
@@ -140,6 +141,7 @@ const env = { ...basePythonEnvironment(), UV_LINK_MODE: 'copy' }
 let packaging = false
 const release = await acquireBuildLock(root)
 try {
+  if (!hardened) console.warn('[build] 普通测试包包含应用源码，请勿作为正式版分发。')
   // Electron 42+ no longer downloads itself at pnpm install time.
   ensureElectron()
   uv = await ensureUv()
@@ -201,7 +203,7 @@ try {
   fs.rmSync(output, cleanup)
   packaging = true
   run(packageManager, [...prefix, 'electron-builder', '--win', '--dir', '--x64',
-    ...(hardened ? ['--config', 'scripts/hardened.yml'] : [])])
+    '--config', hardened ? 'scripts/hardened.yml' : 'scripts/plain.yml'])
   await checkManifest(releaseBackend, manifest)
   const bundled = path.join(releaseBackend, 'runtime')
   const packagedSite = path.join(bundled, 'Lib', 'site-packages')
@@ -229,7 +231,7 @@ try {
       }
     }
   }
-  console.log(hardened ? 'Hardened Windows directory:' : 'Portable Windows directory:', output)
+  console.log(hardened ? 'Hardened Windows directory:' : 'Plain test directory:', output)
 } catch (error) {
   console.error('[build] Failed:', error)
   process.exitCode = 1

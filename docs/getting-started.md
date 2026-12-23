@@ -84,13 +84,13 @@ pnpm typecheck
 pnpm test:scripts
 ~~~
 
-需要打包绿色目录时，在 **Windows x64** 执行：
+在 **Windows x64** 上打包正式版前，先安装 MSVC 和 Windows SDK。默认构建会自动复用已验证的后端扩展。
 
 ~~~powershell
 pnpm build
 ~~~
 
-成功产物在 `dist/win-unpacked/`。
+正式版输出到 `dist/win-unpacked/`。需要强制重编时运行 `pnpm build:full`。未安装 MSVC 时可用 `pnpm build:plain` 生成含源码的测试包，输出到 `dist/plain/win-unpacked/`。详见[打包指南](portable-build.md)。
 必须复制整个文件夹，不能只复制 `SampleApp.exe`。
 
 打包过程复制 uv 缓存中已经安装的 Python 解释器，缺少对应版本时才下载；

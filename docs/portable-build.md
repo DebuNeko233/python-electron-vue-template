@@ -2,9 +2,9 @@
 
 | 命令 | 产物 | 使用场景 |
 | --- | --- | --- |
-| `pnpm build` | `dist/win-unpacked/` | 常规绿色包，保留 Python 源码，无需 C++ 编译器 |
-| `pnpm build:hardened` | `dist/hardened/win-unpacked/` | 编译应用模块，复用已验证的原生扩展 |
-| `pnpm build:full` | 同上 | 忽略缓存，强制重新编译后端 |
+| `pnpm build` | `dist/win-unpacked/` | 默认加固版，首次编译后端，后续自动复用已验证的原生扩展 |
+| `pnpm build:full` | `dist/win-unpacked/` | 加固版，忽略原生缓存并强制重新编译后端 |
+| `pnpm build:plain` | `dist/plain/win-unpacked/` | 普通测试包，保留应用源码，跳过 Nuitka 和 Electron 加固，无需 MSVC |
 | `pnpm clean` | 删除仓库内的 `build/`、`out/` 和 `dist/` | 同时清除原生缓存，保留开发虚拟环境、uv 缓存和用户数据 |
 
 两种目录都要整体复制，运行其中的 `SampleApp.exe`。构建前先关闭正在运行的对应版本。构建和清理共享 Windows 命名管道锁，同一工作目录一次只能运行其中一个命令。
@@ -24,7 +24,7 @@ node scripts/smoke/parent-exit.mjs
 
 如果报告 DLL 缺失或版本不符，先检查 `uv python find --system --managed-python --no-project --no-python-downloads 3.12` 的输出，按项目配置替换版本号。不要从其他 Python 安装目录单独拷贝 DLL。若提示 `EPERM`，先关闭占用目标目录的程序，再重新构建。
 
-## 可选加固
+## 默认加固与增量编译
 
 在 Windows x64 上安装 Visual Studio Build Tools 的“使用 C++ 的桌面开发”工作负载及 Windows SDK。首次编译需要联网获取 Nuitka 4.4.4，编译器安装在独立的临时环境。建议先用模板默认的 Python 3.12 验证。
 
@@ -35,4 +35,4 @@ node scripts/smoke/parent-exit.mjs
 
 定制时，应用包的 `_entry.py` 由构建保留。新增非 Python 资源时更新 `scripts/lib/compile-backend.py` 的文件清单。更换示例路由或服务时同步更新 `scripts/lib/check-backend.py`、`scripts/verify-runtime.mjs` 及冒烟测试。引入额外的 Main 外部依赖时同步调整 `scripts/hardened.yml` 和 `scripts/lib/release-audit.mjs` 的归档白名单。
 
-跨平台可用 `uv run --project backend python -IB -m unittest discover -s scripts/tests` 验证编译缓存和模块检查。真实 Windows 打包、进程启动和增量命中由 [quality 工作流](../.github/workflows/quality.yml) 验证。
+跨平台可用 `uv run --project backend python -IB -m unittest discover -s scripts/tests` 验证编译缓存和模块检查。[quality 工作流](../.github/workflows/quality.yml) 在 Windows 上依次执行 `build:full`、`build:plain` 和 `build`，核对两种输出目录、进程启动和缓存命中。仅上传最后生成的加固版。

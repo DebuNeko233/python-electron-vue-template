@@ -77,7 +77,7 @@ test('Windows clean cannot erase an active build, then succeeds after release',
     try {
       const result = clean()
       assert.equal(result.status, 1, result.stderr)
-      assert.match(result.stderr, /build:hardened/)
+      assert.match(result.stderr, /build:plain/)
       assert.equal(fs.readFileSync(file, 'utf8'), manifest)
     } finally {
       release()

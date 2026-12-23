@@ -40,11 +40,13 @@ pnpm dev
 | `pnpm test:scripts` | 运行辅助脚本的 Node.js 单元测试 |
 | `pnpm typecheck` | 检查 TypeScript/Vue |
 | `pnpm electron:setup` | 检查并按需安装 Electron 运行文件 |
-| `pnpm build` | 构建 Windows x64 绿色应用目录 |
-| `pnpm build:hardened` | 可选加固包，复用已验证的 Nuitka 原生扩展 |
-| `pnpm build:full` | 强制重新编译加固包的 Python 后端 |
+| `pnpm build` | 默认构建 Windows x64 加固版，复用已验证的 Nuitka 原生扩展 |
+| `pnpm build:full` | 忽略缓存，强制重新编译加固版的 Python 后端 |
+| `pnpm build:plain` | 构建保留 Python 源码的普通测试包，无需 MSVC |
 
 ## 构建与运行
+
+正式版需要在构建机上安装 MSVC 和 Windows SDK。首次构建会编译后端，后续构建自动检查缓存。
 
 ```powershell
 pnpm build
@@ -54,7 +56,7 @@ pnpm build
 
 如果本机没有 uv，构建脚本会先自动下载校验到 `.tools/uv/`，然后优先复用 uv 已安装的 Python 版本。发行包包含独立解释器和项目依赖，不依赖开发用的 `.venv`。
 
-如已安装 MSVC 和 Windows SDK，可运行 `pnpm build:hardened`，产物单独保存在 `dist/hardened/win-unpacked/`。运行时校验、增量缓存及定制限制见[打包指南](docs/portable-build.md)。
+运行 `pnpm build:plain` 可生成包含应用源码的普通测试包，单独保存在 `dist/plain/win-unpacked/`。运行时校验、增量缓存及定制限制见[打包指南](docs/portable-build.md)。
 
 ## 项目结构
 

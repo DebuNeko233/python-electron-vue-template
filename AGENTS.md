@@ -78,7 +78,7 @@ pnpm build
 ~~~
 
 注意：`python:use` 删除并重建 `backend/.venv`。Windows 下执行前必须关闭运行中的 Python。
-`pnpm build` 的绿色软件仅面向 Windows x64；CI 还运行专用的打包与进程测试。
+`pnpm build` 默认生成 Windows x64 加固版，构建机需要 MSVC 和 Windows SDK。`pnpm build:full` 强制重编，`pnpm build:plain` 单独输出含源码的测试包。CI 仅上传加固版，详见[打包指南](docs/portable-build.md)。
 `pnpm clean` 不应删除用户数据与全局 uv 缓存。
 
 ## 对 AI 的完成条件
