@@ -4,6 +4,7 @@ from pathlib import Path
 import runpy
 import tempfile
 import unittest
+from unittest.mock import patch
 
 helpers = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'lib/compile-backend.py'))
 
@@ -15,6 +16,26 @@ class PackageTests(unittest.TestCase):
         self.site = Path(folder.name)
         self.package = self.site / 'sample_backend'
         self.package.mkdir()
+
+    def test_reuse_dev_compiler_or_sync_dev_group_for_target_abi(self):
+        select = helpers['compiler_python']
+        with patch('subprocess.check_output', return_value=EXTENSION_SUFFIXES[0]) as probe, \
+                patch('subprocess.run') as sync:
+            compiler = select(self.site, 'uv')
+            self.assertEqual(compiler, probe.call_args.args[0][0])
+            self.assertTrue(compiler.is_relative_to(helpers['BUILD'].parent / 'backend/.venv'))
+            sync.assert_not_called()
+
+            probe.return_value = 'incompatible'
+            fallback = select(self.site, 'uv')
+            sync.assert_called_once()
+            args = sync.call_args.args[0]
+            self.assertEqual(args[:2], ['uv', 'sync'])
+            self.assertEqual(args[args.index('--only-group') + 1], 'dev')
+            self.assertIn('--frozen', args)
+            target = sync.call_args.kwargs['env']['UV_PROJECT_ENVIRONMENT']
+            self.assertEqual(Path(target), self.site / 'tools')
+            self.assertTrue(fallback.is_relative_to(target))
 
     def test_reject_compilation_outside_staging(self):
         file = self.package / '__main__.py'

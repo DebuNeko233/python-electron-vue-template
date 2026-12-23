@@ -7,13 +7,15 @@
 | 部分 | 声明位置 | Lock 文件策略 | 安装方式 |
 | --- | --- | --- | --- |
 | Vue / Electron / Node 依赖 | `package.json` | **禁用** `pnpm-lock.yaml`（`pnpm-workspace.yaml` 中设置 `lockfile: false`） | `pnpm install` |
-| Python 运行时依赖和测试依赖 | `backend/pyproject.toml` | 不提交 `backend/uv.lock`；uv 项目命令在本地**可能自动生成**，并由 `.gitignore` 忽略 | `uv sync --project backend` |
+| Python 运行时、测试及构建依赖 | `backend/pyproject.toml` | 不提交 `backend/uv.lock`；uv 项目命令在本地**可能自动生成**，并由 `.gitignore` 忽略 | `uv sync --project backend` |
 | Python 解释器版本 | `backend/.python-version` | 与依赖锁文件无关 | `pnpm python:use 3.12` |
 | 绿色软件 | `scripts/build.mjs` | 采用**构建时解析的依赖集合**；构建期间的 `uv.lock` 只用于保持同一次构建内的解析一致 | `pnpm build` |
 
 `pnpm install` 不读取、也不生成 `pnpm-lock.yaml`。
 `uv sync` / `uv run` / `uv export` 仍是 uv 的标准项目命令，会维护本地 `backend/uv.lock`；它不属于需要提交的源码。
 如果要**连本地 uv.lock 都不生成**，就需要放弃 uv 的项目同步工作流，改用另一套 pip 接口；本模板没有这样做，以免破坏现有版本切换和打包。
+
+Nuitka 仅在 `backend/pyproject.toml` 的 `[dependency-groups].dev` 中指定版本。运行 `uv sync --project backend` 后可用 `uv run --project backend python -m nuitka --version` 查看。构建时使用 `uv export --no-dev` 导出生产依赖，并在打包前后检查 Nuitka 未进入发行环境。
 
 ## 添加依赖
 

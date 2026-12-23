@@ -44,7 +44,7 @@ for (const item of [
 }
 
 const verification = loadedDllPython + `
-import sys, json, importlib, pathlib
+import sys, json, importlib.util, pathlib
 sys.dont_write_bytecode = True
 expected = tuple(int(part) for part in sys.argv[1].split('.'))
 actual = tuple(sys.version_info[:len(expected)])
@@ -73,6 +73,7 @@ for name in modules:
         assert resolved.is_relative_to(base), (
             name + ' unexpectedly loaded from external Python: ' + str(resolved)
         )
+assert importlib.util.find_spec('nuitka') is None, 'Development compiler in bundled Python'
 from sample_backend.main import app
 assert '/api/health' in app.openapi()['paths'], 'Missing health endpoint'
 print(json.dumps({'python': sys.version.split()[0], 'executable': str(base), 'dll': str(loaded)}))

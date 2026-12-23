@@ -26,7 +26,7 @@ node scripts/smoke/parent-exit.mjs
 
 ## 默认加固与增量编译
 
-在 Windows x64 上安装 Visual Studio Build Tools 的“使用 C++ 的桌面开发”工作负载及 Windows SDK。首次编译需要联网获取 Nuitka 4.4.4，编译器安装在独立的临时环境。建议先用模板默认的 Python 3.12 验证。
+在 Windows x64 上安装 Visual Studio Build Tools 的“使用 C++ 的桌面开发”工作负载及 Windows SDK。Nuitka 由 `backend/pyproject.toml` 的 `dev` 依赖组管理。`uv sync --project backend` 会安装编译器，加固构建也会自动同步该组。编译时优先使用 `backend/.venv`，仅在开发解释器与发行解释器的原生扩展 ABI 不匹配时，才用目标解释器在临时目录同步同一组依赖。两种发行包均排除 Nuitka。建议先用模板默认的 Python 3.12 验证。
 
 - 以已安装的应用包为输入，与仓库源码逐文件比对，编译为 `sample_backend*.pyd`。保留两个固定的 Python 启动文件以支持 `python -IB -m sample_backend`。检查编译报告的模块覆盖及编译前后 FastAPI 的 OpenAPI 定义。
 - Electron 将 Main 和 Preload 构建为 CJS 并混淆入口。打包后读取 EXE 的五项 fuse 设置与 ASAR 完整性记录，核对归档文件、分块哈希及两个入口。再运行打包后端和 Electron 冒烟测试。

@@ -12,6 +12,7 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+    "nuitka==4.4.4",
     "httpx2>=2.14,<2.15",
     "pytest>=8,<10",
 ]

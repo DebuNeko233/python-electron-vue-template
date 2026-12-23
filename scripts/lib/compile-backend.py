@@ -147,14 +147,31 @@ def restore_native(work, key, expected):
         return None
 
 
-def run_nuitka(work, uv):
-    # 缓存未命中才准备独立编译环境，发行解释器不安装 Nuitka。
+def compiler_python(work, uv):
+    # uv sync 将 Nuitka 安装到开发环境。只复用与目标解释器 ABI 相符的编译器。
+    backend = BUILD.parent / 'backend'
+    executable = 'Scripts/python.exe' if sys.platform == 'win32' else 'bin/python'
+    compiler = backend / '.venv' / executable
+    probe = ('from importlib.machinery import EXTENSION_SUFFIXES; '
+             'import nuitka; print(EXTENSION_SUFFIXES[0])')
+    suffix = subprocess.check_output([compiler, '-I', '-c', probe], text=True, timeout=30).strip()
+    if suffix == EXTENSION_SUFFIXES[0]:
+        return compiler
+
+    # 版本或架构不匹配时只在临时目录同步同一份 dev 声明，保留开发者的 .venv。
     tools = work / 'tools'
-    compiler = tools / 'Scripts/python.exe'
-    subprocess.run([uv, 'venv', '--python', sys.executable, tools], check=True)
-    subprocess.run([uv, 'pip', 'install', '--python', compiler, 'Nuitka==4.4.4'], check=True)
+    subprocess.run([uv, 'sync', '--project', backend, '--only-group', 'dev', '--frozen',
+                    '--python', sys.executable], check=True,
+                   env={**os.environ, 'UV_PROJECT_ENVIRONMENT': str(tools)})
+    return tools / executable
+
+
+def run_nuitka(work, uv):
+    compiler = compiler_python(work, uv)
     args = [compiler, '-I', '-m', 'nuitka', '--mode=package', '--jobs=4',
-            '--output-dir=out', '--report=report.xml', '--msvc=latest']
+            '--output-dir=out', '--report=report.xml']
+    if sys.platform == 'win32':
+        args.append('--msvc=latest')
     subprocess.run([*args, PACKAGE], cwd=work, check=True)
     binary, = [work / 'out' / (PACKAGE + suffix) for suffix in EXTENSION_SUFFIXES
                if (work / 'out' / (PACKAGE + suffix)).is_file()]

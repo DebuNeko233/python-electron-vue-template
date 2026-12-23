@@ -4,6 +4,7 @@
 
 分支 `feature/portable-build-and-lifecycle` 从模板主线移植 [下游分支的通用改动](https://github.com/DebuNeko233/water_demo_copy/tree/7485f4fa3ab05d8804f0bca0a2eacf0ba1981115)。保留 SampleApp 示例、现有 IPC 接口、数据目录。构建命令与下游一致，`pnpm build` 默认增量加固，`pnpm build:full` 强制重新编译，`pnpm build:plain` 生成含源码的测试包。
 
+- Nuitka 由 `backend/pyproject.toml` 的 `dev` 组统一管理，构建时复用兼容的开发环境，打包前后检查编译器未进入发行包。
 - `scripts/build.mjs` 与 `scripts/lib/` 负责运行时复制校验、原生编译、缓存和发行包检查。
 - `src/main/` 处理启动中的请求、重连取消和重复退出。开发模式仍由外部进程管理 Python。
 - `scripts/tests/` 和 `scripts/smoke/` 覆盖独立单测与打包进程测试。

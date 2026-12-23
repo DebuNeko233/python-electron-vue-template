@@ -145,9 +145,8 @@ try {
   // Electron 42+ no longer downloads itself at pnpm install time.
   ensureElectron()
   uv = await ensureUv()
-  // Resolve using pyproject.toml; uv may create an ignored, local uv.lock.
-  // Keep the project .venv separate from the self-contained release runtime.
-  run('uv', ['sync', '--project', backend])
+  // 仅加固构建需要开发环境的编译器。普通包直接由下方 uv export 解析生产依赖。
+  if (hardened) run('uv', ['sync', '--project', backend, '--group', 'dev'])
   // 仅清理生成目录；短暂的 Windows 文件占用由 Node 的有限重试处理。
   // 删除失败立即中止，绝不将新运行时覆盖到旧的半完整目录。
   fs.mkdirSync(buildRoot, { recursive: true })
