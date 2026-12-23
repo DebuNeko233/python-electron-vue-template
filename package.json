@@ -15,6 +15,7 @@
     "dev:combined": "node scripts/dev.mjs --combined",
     "dev:frontend": "node scripts/ensure-electron.mjs && electron-vite dev",
     "dev:backend": "node scripts/python.mjs run",
+    "account:add": "node scripts/python.mjs account:add",
     "setup": "node scripts/python.mjs setup",
     "python:use": "node scripts/python.mjs use",
     "python:info": "node scripts/python.mjs info",

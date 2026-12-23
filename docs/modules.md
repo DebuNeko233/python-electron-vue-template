@@ -49,7 +49,7 @@ uv build --wheel packages/python-desktop-runtime --out-dir dist/modules
 
 ## 选择可选能力
 
-- **账号、权限和持久化**。默认无需账号。用 `create_app(accounts=True)` 启用登录。先通过[本机管理命令](../packages/python-desktop-runtime/README.md)创建账号和权限。单独使用数据库可在工厂传入 `storage=True`。客户端权限控制与 Python 路由权限需分别设置。
+- **账号、权限和持久化**。通过[创建向导或 `pnpm configure`](customization.md)单独开启 SQLite，或勾选账号权限一并启用数据库。在开发项目中用 `pnpm account:add developer` 创建用户。桌面权限与 Python 路由权限需[分别设置](../packages/python-desktop-runtime/README.md)。
 - **进程与数据**。用 `app.state.scheduler` 调度、取消或派发计算。Python 进程间可用 `SharedFrameRing` 暂存最新帧。发往窗口走二进制 WebSocket 和 IPC，会发生复制。高频预览会丢弃旧帧，完整录制应在数据源单独落盘。
 - **窗口和界面**。默认有主窗口和设置窗口。窗口按权限调用 IPC。中英文、主题以及偏好同步见[界面说明](renderer.md)。崩溃信息只保留在本机，不自动上传。
 - **交付**。资源登记、签名、默认关闭的自动更新和不同平台的发行命令见[打包与验收](portable-build.md)。

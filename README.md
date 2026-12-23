@@ -6,28 +6,37 @@
 
 ## 创建一个应用
 
-开发机需要 **Node.js 22.12+ 和 pnpm**。用 GitHub 命令创建还需 Git。首次运行请联网，开发脚本会按需准备 Electron、uv 和 Python。
+准备 **Node.js 22.12+、pnpm 和 Git**。在终端运行下面的命令，打开创建向导。`npx` 后的 `--yes` 只确认下载工具，向导仍会打开。
 
 ```powershell
 npx --yes "github:DebuNeko233/python-electron-vue-template" create my-app
-cd my-app
-pnpm install
-pnpm dev
 ```
 
-上面的命令使用默认分支。**已经下载仓库或正在试用其他分支**时，在模板根目录执行 `node scripts/project.mjs create ../my-app`，再进入 `../my-app` 安装和启动。目标必须是新目录或空目录。
+上面的命令使用默认分支。已有模板或想试用其他分支时，在模板根目录运行 `node scripts/project.mjs create ../my-app`。目标必须是新目录或空目录。
+
+用 **↑ ↓** 移动，**空格** 勾选功能，**Enter** 确认，**Esc** 返回。项目名和 Python 模块名会自动生成，写入前可以逐项修改。
 
 | 想做什么 | 向导选择 | 第一次启动会看到什么 |
 | --- | --- | --- |
 | 直接开发业务 | `minimal`，默认 | 应用名和 Python 连接状态，首页在 `src/renderer/src/views/HomeView.vue` |
 | 先熟悉三种通信 | `demo` | HTTP 回显、可取消任务、实时事件和文件选择。体验后即可[移除示例](docs/remove-demo.md) |
 
-只想试用模板仓库本身时，直接在根目录运行 `pnpm install` 和 `pnpm dev`，会打开示例版。新业务建议单独创建，生成的项目独立运行，没有上游提交历史。
+两种预设都能勾选 SQLite、账号权限、本地崩溃记录和自动更新。默认只开启本地崩溃记录。勾选账号会自动启用 SQLite，勾选更新需提供 HTTPS 发行目录。详见[功能选项和命令参数](docs/customization.md)。
+
+进入创建好的项目，按向导输出的命令启动。以下是默认项目的步骤。
+
+```powershell
+cd my-app
+pnpm install
+pnpm dev
+```
+
+**启用登录**时，请先在 `pnpm install` 和 `pnpm dev` 之间执行向导给出的 `pnpm account:add` 命令，按提示设置密码。示例账号具有选取文件和打开日志的权限，详见[首次启动](docs/getting-started.md)。首次启动需要联网准备 Electron、uv 和 Python。
 
 ## 从开发到交付
 
 1. **确认启动**。检查进程状态、HTTP 就绪和 WebSocket 在线三个指示。若未连接，先[检查开发端口和后端日志](docs/troubleshooting.md)。
-2. **定好名称**。`pnpm configure` 可设置中文显示名、应用 ID、版本和窗口。用 `pnpm project:info` 查看。Python 模块名只在创建时指定。
+2. **定好名称**。打开 `pnpm configure`，选择要修改的功能、显示名、应用 ID、版本或窗口尺寸。用 `pnpm project:info` 查看。Python 模块名只在创建时指定。
 3. **替换首页**。跟着[从接口到页面](docs/extend-features.md)加一个功能。执行 `pnpm check` 运行类型检查和前后端测试。
 4. **打包**。在目标系统执行 `pnpm build` 生成解包目录，或 `pnpm build:release` 生成安装包。普通测试包可用 `pnpm build:plain`。
 

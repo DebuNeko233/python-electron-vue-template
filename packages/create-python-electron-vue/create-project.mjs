@@ -4,6 +4,7 @@ import { asset, manifest, source as template } from './source.mjs'
 import { inventory } from './upgrade.mjs'
 export { upgrade } from './upgrade.mjs'
 const { read, readProject, settings } = await import(new URL('scripts/lib/project.mjs', template))
+const { accountCommand } = await import(new URL('scripts/lib/project-features.mjs', template))
 const { demoChanges, digest } = await import(new URL('scripts/lib/demo-preset.mjs', template))
 
 export function checkDestination(target) {
@@ -24,7 +25,8 @@ export function createProject(source, target, config, dryRun, preset) {
   const { name, backend } = config
   // 仅在创建时改写模板的固定标识符，涵盖源码、测试、CI、Nuitka 和文档。
   for (const file of manifest) {
-    if (output.has(file)) continue
+    const destination = file.replace('src/sample_backend/', 'src/' + backend + '/')
+    if (output.has(destination)) continue
     if (file.startsWith('packages/')) {
       output.set(file, read(source, file))
       continue
@@ -35,7 +37,7 @@ export function createProject(source, target, config, dryRun, preset) {
       .replaceAll('.python-electron-vue-sample', '.' + name)
       .replaceAll('SampleApp-windows-x64', name + '-windows-x64')
       .replaceAll('Sample Backend', name + ' API')
-    output.set(file.replace('src/sample_backend/', 'src/' + backend + '/'), text)
+    output.set(destination, text)
   }
   const changes = demoChanges(output, backend)
   if (preset === 'minimal') {
@@ -54,6 +56,7 @@ export function createProject(source, target, config, dryRun, preset) {
     }
   } else throw new Error('未知项目类型')
   output.set('README.md', asset('project-readme.md')
+    .replace(/\{\{setup\}\}(\r?\n)/, config.features.includes('accounts') ? accountCommand + '$1' : '')
     .replaceAll('{{name}}', name).replaceAll('{{backend}}', backend))
   output.set('CHANGELOG.md', '# 更新日志\n\n## Unreleased\n')
   output.set('framework.json', inventory(output))

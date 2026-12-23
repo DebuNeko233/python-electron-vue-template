@@ -39,7 +39,7 @@ export function readHealth() {
 
 ## 登录和权限
 
-默认关闭账号。先根据[后端指南](../backend/README.md)在本机创建账号，再在业务入口启用 `create_app(accounts=True)`。启用后，健康检查和登录无需用户令牌，内部停机沿用控制令牌。其他 API、自动生成的文档和 WebSocket 都需要有效账号。
+默认关闭账号。通过[创建向导或配置命令](customization.md)启用账号，然后按[后端指南](../backend/README.md)在本机创建账号。启用后，健康检查和登录无需用户令牌，内部停机沿用控制令牌。其他 API、自动生成的文档和 WebSocket 都需要有效账号。
 
 - `POST /api/accounts/login` 接收 `username`、`password`。主进程保留用户令牌并为后续请求添加 `x-user-token`，页面只收到 `username` 和 `permissions`。30 秒内验证失败 5 次后会返回 429。
 - `GET /api/accounts/me` 读取当前账号，`POST /api/accounts/logout` 注销。登录成功后才连接事件流。会话有效期 8 小时，注销、过期或后端重启后需重新登录。

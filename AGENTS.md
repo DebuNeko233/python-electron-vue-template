@@ -8,7 +8,7 @@
 | --- | --- |
 | 修改页面、主题或语言 | `src/renderer/src/App.vue`、`views/`、`composables/usePreferences.ts`，示例版另有 `demo/` |
 | 新增 HTTP 接口或推送事件 | `backend/src/sample_backend/api/` 和 `services/`，前端 `src/renderer/src/services/` 和 `composables/` |
-| 注册 Python 服务、插件和登录 | [业务入口](backend/src/sample_backend/main.py)和 [Python 运行时说明](packages/python-desktop-runtime/README.md) |
+| 配置登录和 SQLite、注册服务或插件 | `pnpm configure` 和[功能开关](backend/src/sample_backend/desktop_features.py)、[业务入口](backend/src/sample_backend/main.py)和 [Python 运行时说明](packages/python-desktop-runtime/README.md) |
 | 配置窗口、权限和进程 | [桌面入口](src/main/index.ts)、`src/preload/index.ts`、`src/shared/app-config.json` |
 | 修改 Electron 运行时 | `packages/electron-python-runtime/src/` 下的 `bridge.ts`、`preload.ts`、`ipc.ts`、`windows.ts`、`backend-manager.ts`、`event-stream.ts` |
 | 修改 Python 运行时 | `packages/python-desktop-runtime/src/python_desktop_runtime/` 下的 `server.py`、`application.py`、`event_hub.py` 等 |
@@ -31,7 +31,7 @@
 
 ## 开发与验收
 
-从项目根目录执行。`pnpm configure` 调整应用参数。`pnpm python:use 3.11` 会重建 `backend/.venv`，执行前先关闭使用该环境的进程。
+从项目根目录执行。`pnpm configure` 调整应用参数和可选功能。启用登录后首次开发前，请按[后端说明](backend/README.md)创建本地账号。`pnpm python:use 3.11` 会重建 `backend/.venv`，执行前先关闭使用该环境的进程。
 
 ~~~powershell
 pnpm install

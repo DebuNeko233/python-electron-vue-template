@@ -33,7 +33,7 @@
 
 ## 单独复查 Windows 成品
 
-下面的命令在构建机的项目根目录执行。第一条检查实际加载的解释器、DLL 与模块位置。第二条验证后端握手、鉴权、HTTP、WebSocket、日志和停机。第三条启动真实 Electron，验证 Vue 挂载、Preload 通信及日志写入。最后一条会强制结束**测试启动的 Electron 进程**，检查 Python 能否独立退出。
+下面的命令在构建机的项目根目录执行。第一条检查实际加载的解释器、DLL 与模块位置。第二条验证后端握手、鉴权、HTTP、WebSocket、日志和停机。启用账号时，会在临时目录开户并登录，验证事件连接后清理。交付时仍需为目标用户[单独开户](../backend/README.md)。第三条启动真实 Electron，验证 Vue 挂载、Preload 通信及日志写入。最后一条会强制结束**测试启动的 Electron 进程**，检查 Python 能否独立退出。
 
 ```powershell
 node scripts/verify-runtime.mjs dist/win-unpacked/resources/backend

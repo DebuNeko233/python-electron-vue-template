@@ -5,6 +5,8 @@ import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { BACK } from '../lib/prompt.mjs'
+import { projectPlan, wizard } from '../lib/project-wizard.mjs'
 import { configureProject, readProject } from '../lib/project.mjs'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
@@ -30,7 +32,8 @@ test('scaffold ships a clean standalone project with consistent Python names', t
     '--app-id', 'cn.orbit.tools', '--python', '3.11', '--version', '1.2.3', '--width', '1280', '-y'])
   const config = JSON.parse(run(['show'], true, target))
   assert.deepEqual(config, { preset: 'minimal', name: 'orbit-desk', product: '星河工具 Pro', 'app-id': 'cn.orbit.tools',
-    backend: 'orbit_service_backend', python: '3.11', version: '1.2.3', width: 1280, height: readProject(root).config.height })
+    backend: 'orbit_service_backend', python: '3.11', version: '1.2.3', width: 1280, height: readProject(root).config.height,
+    features: ['crash-reports'], 'update-url': '' })
   assert.match(read('backend/pyproject.toml'), /name = "orbit-service-backend"/)
   assert.match(read('backend/src/orbit_service_backend/__main__.py'), /orbit_service_backend.main:app/)
   assert.match(read('src/main/index.ts'), /orbit_service_backend/)
@@ -235,4 +238,112 @@ test('upgrade restores both modules after an interrupted second replacement', as
   assert.equal(read(first), 'original ' + first)
   assert.equal(read(second), 'original ' + second)
   assert.equal(read('framework.json'), JSON.stringify(manifest))
+})
+
+test('feature selection follows a renamed backend and survives demo removal', t => {
+  const { target, read, run } = fixture(t)
+  const show = () => JSON.parse(run(['show'], true, target))
+  const switches = () => read('backend/src/orbit_backend/desktop_features.py')
+  const app = () => JSON.parse(read('src/shared/app-config.json'))
+  const result = run(['create', target, '--preset', 'demo', '--features', 'accounts', '--backend', 'orbit_backend', '-y'])
+  assert.match(result, /pnpm account:add developer/)
+  assert.match(read('README.md'), /pnpm account:add developer/)
+  assert.deepEqual(show().features, ['sqlite', 'accounts'])
+  assert.match(switches(), /^STORAGE = True$/m)
+  assert.match(switches(), /^ACCOUNTS = True$/m)
+  assert.equal(app().crashReports, false)
+  const entry = read('backend/src/orbit_backend/main.py')
+  run(['configure', '--product', '星河工具', '-y'], true, target)
+  assert.match(run(['configure', '--features', 'none', '--dry-run'], true, target), /无需登录/)
+  assert.deepEqual(show().features, ['sqlite', 'accounts'])
+  run(['configure', '--features', 'sqlite,crash-reports', '-y'], true, target)
+  assert.match(switches(), /^STORAGE = True$/m)
+  assert.match(switches(), /^ACCOUNTS = False$/m)
+  assert.equal(app().crashReports, true)
+  assert.equal(read('backend/src/orbit_backend/main.py'), entry)
+  const removed = removeDemo(target, '--yes')
+  assert.equal(removed.status, 0, removed.stderr)
+  assert.equal(show().preset, 'minimal')
+  assert.deepEqual(show().features, ['sqlite', 'crash-reports'])
+  run(['configure', '--features', 'none', '-y'], true, target)
+  assert.match(switches(), /^STORAGE = False$/m)
+  assert.deepEqual(show().features, [])
+  assert.match(run(['configure', '--features', 'accounts', '-y'], true, target), /pnpm account:add developer/)
+})
+
+test('validates feature names and update settings before writing', t => {
+  const { target, run, read } = fixture(t)
+  const feed = 'https://updates.example.invalid/app/'
+  for (const args of [
+    ['unknown'], [''], ['none,sqlite'], ['updates'], ['sqlite', '--update-url', feed],
+    ['updates', '--update-url', 'http://example.invalid/'],
+    ['updates', '--update-url', 'https://user:pass@example.invalid/'],
+    ['updates', '--update-url', feed + '?token=test'],
+  ]) {
+    run(['create', target, '--features', ...args, '-y'], false)
+    assert.equal(fs.existsSync(target), false)
+  }
+  run(['create', target, '--features', 'updates', '--update-url', feed, '-y'])
+  assert.doesNotMatch(read('README.md'), /{{setup}}|pnpm account:add/)
+  assert.deepEqual(JSON.parse(read('src/shared/app-config.json')).updates, { enabled: true, feedURL: feed })
+  assert.equal(JSON.parse(run(['show', target]))['update-url'], feed)
+  run(['configure', target, '--features', 'none', '-y'])
+  assert.equal(JSON.parse(read('src/shared/app-config.json')).updates.enabled, false)
+})
+
+test('Chinese directories preserve display names and get distinct development data directories', t => {
+  const { target, run } = fixture(t)
+  const current = readProject(root).config
+  const plan = basename => projectPlan(current, path.join(target, basename), true, {}).config
+  assert.equal(plan('星河工具').product, '星河工具')
+  assert.equal(plan('com-1').product, 'Com1 App')
+  assert.notEqual(plan('星河工具').name, plan('星河工作室').name)
+  assert.match(run(['create', path.join(target, '星河工具'), '--dry-run']), /应用显示名\s+星河工具/)
+  assert.equal(fs.existsSync(target), false)
+})
+
+test('wizard goes back, edits the review and preserves explicit backend names', async () => {
+  const current = readProject(root).config
+  for (const values of [{}, { backend: 'explicit_backend' }]) {
+    const target = '星河工具'
+    const plan = projectPlan(current, target, true, values)
+    const steps = [
+      ['选择项目类型', 'demo'], ['应用显示名', BACK],
+      ['选择项目类型', 'minimal'], ['应用显示名', '星河工具 Pro'],
+      ['选择功能', ['sqlite', 'accounts']], ['确认项目，或选择一项修改', 'name'],
+      ['项目包名', 'galaxy-tool'], ['确认项目，或选择一项修改', 'width'],
+      ['窗口宽度', '1280'], ['确认项目，或选择一项修改', 'confirm'],
+    ]
+    function answer({ title }) {
+      const [expected, result] = steps.shift()
+      assert.equal(title, expected)
+      return result
+    }
+    const result = await wizard({ text: answer, select: answer, multi: answer }, plan,
+      { create: true, current, values, target })
+    assert.equal(steps.length, 0)
+    assert.equal(result.preset, 'minimal')
+    assert.equal(result.config.product, '星河工具 Pro')
+    assert.equal(result.config.width, 1280)
+    assert.equal(result.config['app-id'], 'com.example.galaxy-tool')
+    assert.equal(result.config.backend, values.backend ?? 'galaxy_tool_backend')
+    assert.deepEqual(result.config.features, ['sqlite', 'accounts'])
+  }
+})
+
+test('leaving the update address returns to feature selection without saving a partial plan', async () => {
+  const current = readProject(root).config
+  const values = { features: 'updates' }
+  const plan = projectPlan(current, root, false, values)
+  const selections = [['updates'], ['sqlite']]
+  const result = await wizard({
+    multi: ({ initial }) => {
+      assert.deepEqual(initial, ['updates'])
+      return selections.shift()
+    },
+    text: () => BACK,
+    select: () => 'confirm',
+  }, plan, { create: false, current, values, target: root })
+  assert.deepEqual(result.config.features, ['sqlite'])
+  assert.equal(result.config['update-url'], '')
 })

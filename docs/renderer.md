@@ -4,7 +4,7 @@
 
 ## 哪些时候可以发请求
 
-首次验证后端前，应用只显示连接状态。后端启用 `create_desktop_app(..., accounts=True)` 时，用户还需登录才能进入工作区。主进程持有会话令牌，Vue 从 `state.account` 和 `state.permissions` 读取用户名和权限。退出登录会卸载工作区，清空组件内的业务状态。
+首次验证后端前，应用只显示连接状态。在[向导](customization.md)中启用账号权限后，用户还需登录才能进入工作区。主进程持有会话令牌，Vue 从 `state.account` 和 `state.permissions` 读取用户名和权限。退出登录会卸载工作区，清空组件内的业务状态。
 
 首页接收 `status` 和 `state` 两个属性。`status` 兼容现有页面，`state` 提供以下信息。
 
