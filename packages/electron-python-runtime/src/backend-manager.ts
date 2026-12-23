@@ -172,6 +172,8 @@ export class BackendManager {
     // -I 禁用用户级包路径；APP_PARENT_PID 使 Python 能察觉 Electron 意外退出。
     const child = spawn(python, ['-IB', '-m', this.project], {
       cwd: path.dirname(python),
+      // 在 POSIX 下单独建进程组，确保超时兜底时也能回收本次启动的计算进程。
+      detached: process.platform !== 'win32',
       windowsHide: true,
       stdio: ['ignore', 'ignore', 'pipe'],
       env: {
@@ -426,7 +428,11 @@ export class BackendManager {
             })
             await waitForExit(killer, 2_000)
           } else {
-            child.kill('SIGKILL')
+            try {
+              process.kill(-child.pid, 'SIGKILL')
+            } catch (error) {
+              if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error
+            }
           }
           await waitForExit(child, 2_000)
         }

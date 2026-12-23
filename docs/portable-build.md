@@ -42,7 +42,7 @@ node scripts/smoke/electron.mjs
 node scripts/smoke/parent-exit.mjs
 ```
 
-加固构建已自动执行前三项。[Windows CI](../.github/workflows/quality.yml) 另外执行父进程退出测试，检查普通包与加固包互不覆盖，并比较增量构建命中的原生扩展。其他两个平台也会生成安装文件并用解包目录验证进程和通信。
+加固构建已自动执行前三项。[Windows CI](../.github/workflows/quality.yml) 另外执行父进程退出测试，检查普通包与加固包互不覆盖，并比较增量构建命中的原生扩展。其他两个平台也会生成安装文件并用解包目录验证进程和通信。GitHub 托管 Linux 主机若明确拒绝 Chromium 沙箱启动，测试会记录原因，仅为本次隐藏窗口加上 `--no-sandbox` 重试。正常启动和交付配置仍开启沙箱。
 
 普通包可用以下两条命令补做进程测试。显式传入路径可以避免误测之前的加固版。
 

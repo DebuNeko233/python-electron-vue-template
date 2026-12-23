@@ -126,6 +126,7 @@ jobs:
         run: pnpm build:release
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+          DESKTOP_SMOKE_RUNNER: ${{ runner.environment }}
       - uses: actions/upload-artifact@v4
         with:
           name: desktop-${{ runner.os }}-${{ runner.arch }}

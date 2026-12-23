@@ -210,3 +210,29 @@ test('a single package upgrade does not replace an independently managed sibling
   assert.match(read(other), /maintained separately/)
   run(['upgrade', target, '--module', 'electron', '-y'], false)
 })
+
+test('upgrade restores both modules after an interrupted second replacement', async t => {
+  const { target, read, run } = fixture(t)
+  run(['create', target, '--yes'])
+  const { upgrade } = await import('../../packages/create-python-electron-vue/upgrade.mjs')
+  const { digest } = await import('../lib/demo-preset.mjs')
+  const manifest = JSON.parse(read('framework.json'))
+  const first = 'packages/electron-python-runtime/README.md'
+  const second = 'packages/python-desktop-runtime/README.md'
+  for (const file of [first, second]) {
+    fs.writeFileSync(path.join(target, file), 'original ' + file)
+    manifest.hashes[file] = digest(read(file))
+  }
+  fs.writeFileSync(path.join(target, 'framework.json'), JSON.stringify(manifest))
+  const rename = fs.renameSync
+  t.mock.method(fs, 'renameSync', (source, to) => {
+    if (source.endsWith(path.join('incoming', 'packages', 'python-desktop-runtime'))) {
+      throw new Error('simulated rename error')
+    }
+    return rename(source, to)
+  })
+  assert.throws(() => upgrade(target, true), /simulated rename error/)
+  assert.equal(read(first), 'original ' + first)
+  assert.equal(read(second), 'original ' + second)
+  assert.equal(read('framework.json'), JSON.stringify(manifest))
+})

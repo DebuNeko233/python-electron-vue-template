@@ -22,7 +22,7 @@ const require = createRequire(import.meta.url)
 const healthData = { status: 'ready', version: '0.1.0', project: 'testing_backend', protocol: 1 }
 const healthy = (patch = {}) => Response.json({ ...healthData, ...patch })
 
-function fixture(t, fetch, packaged = false) {
+function fixture(t, fetch, packaged = false, runtime = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'backend-manager-'))
   t.after(() => fs.rmSync(root, { recursive: true, force: true }))
   const app = { isPackaged: packaged, getPath: () => root }
@@ -36,12 +36,13 @@ function fixture(t, fetch, packaged = false) {
   const exports = {}
   load(exports, name => {
     if (name === 'electron') return { app }
-    if (name === 'node:child_process') return { spawn() {
+    if (name === 'node:child_process') return { spawn(_command, _args, options) {
       assert.ok(packaged, 'Development must never spawn Python')
+      assert.equal(options.detached, runtime.platform !== 'win32')
       return child
     } }
     return require(name)
-  }, fetch, { resourcesPath: root, env: {}, pid: process.pid })
+  }, fetch, { resourcesPath: root, env: {}, pid: process.pid, ...runtime })
   const states = []
   return { root, manager: new exports.BackendManager('testing_backend', state => states.push(state.status)), child, states }
 }
@@ -385,4 +386,21 @@ test('window privileges are bound to the registered main frame and slow binary r
   assert.equal(main.webContents.sent.filter(([topic]) => topic === 'backend:binary').length, 2)
   main.destroy()
   assert.throws(() => registry.authorize(sender(child)), /Unauthorized/)
+})
+
+test('POSIX forced shutdown targets only the owned Python process group', async t => {
+  const signals = []
+  const runtime = { platform: 'linux', kill(pid, signal) {
+    signals.push([pid, signal])
+    child.signalCode = signal
+    child.emit('exit', null, signal)
+  } }
+  const { child, manager } = fixture(t, assert.fail, true, runtime)
+  const starting = manager.start()
+  const timer = globalThis.setTimeout
+  t.mock.method(globalThis, 'setTimeout', (callback, ms, ...args) =>
+    timer(callback, ms === 5_000 ? 1 : ms, ...args))
+  await manager.stop()
+  await starting
+  assert.deepEqual(signals, [[-child.pid, 'SIGKILL']])
 })

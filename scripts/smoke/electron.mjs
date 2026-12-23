@@ -24,17 +24,19 @@ assert.ok(fs.existsSync(executable), 'Missing packaged application: ' + executab
 const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'sample-electron-smoke-'))
 const reportPath = path.join(folder, 'report.json')
 
-function launch() {
+function launch(extra = []) {
   return new Promise((resolve, reject) => {
     const args = ['--smoke-test', '--user-data-dir=' + path.join(folder, 'profile')]
     if (process.platform === 'linux' && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY) {
       args.push('--ozone-platform=headless', '--disable-gpu')
     }
-    const child = spawn(executable, args, {
+    const child = spawn(executable, [...args, ...extra], {
       windowsHide: true,
-      stdio: 'ignore',
+      stdio: ['ignore', 'ignore', 'pipe'],
       env: { ...process.env, APP_SMOKE_REPORT: reportPath },
     })
+    let stderr = ''
+    child.stderr.on('data', chunk => { stderr = (stderr + chunk.toString()).slice(-4096) })
     const timeout = setTimeout(() => {
       child.kill()
       reject(new Error('Packaged Electron did not exit within 45 seconds'))
@@ -44,16 +46,26 @@ function launch() {
       clearTimeout(timeout)
       reject(error)
     })
-    child.once('exit', (code) => {
+    child.once('close', (code, signal) => {
       clearTimeout(timeout)
-      resolve(code ?? -1)
+      resolve({ code, signal, stderr })
     })
   })
 }
 
 try {
-  const exitCode = await launch()
-  assert.ok(fs.existsSync(reportPath), 'Electron did not produce the smoke test report')
+  let attempt = await launch()
+  // 仅在 GitHub 托管的临时 Linux 主机明确拒绝 Chromium 沙箱启动时重试。
+  // 参数只传给本次隐藏测试进程。用户启动、打包配置及其他异常不走此路径。
+  if (!fs.existsSync(reportPath) && process.platform === 'linux' &&
+      process.env.GITHUB_ACTIONS === 'true' && process.env.DESKTOP_SMOKE_RUNNER === 'github-hosted' &&
+      /No usable sandbox|SUID sandbox helper binary|Failed to move to new namespace/.test(attempt.stderr)) {
+    console.warn('[smoke] Hosted runner denied Chromium sandbox startup:', attempt.stderr)
+    attempt = await launch(['--no-sandbox'])
+  }
+  const { code: exitCode, signal, stderr } = attempt
+  assert.ok(fs.existsSync(reportPath),
+    'Electron did not produce the smoke test report (' + (signal ?? exitCode) + '): ' + stderr)
   const report = JSON.parse(fs.readFileSync(reportPath, 'utf8'))
   if (exitCode !== 0 || report.exitCode !== 0) {
     console.error('Packaged Electron smoke report:', JSON.stringify(report))

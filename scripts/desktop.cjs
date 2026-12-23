@@ -17,6 +17,15 @@ const config = {
   mac: { target: ['dmg', 'zip'], category: 'public.app-category.utilities' },
   linux: { target: 'AppImage', category: 'Utility', executableName: require('../package.json').name },
 }
+if (process.platform !== 'darwin') {
+  // ensureElectron 已检查本机版本。macOS 使用原始归档保留 .app 外的许可证。
+  config.electronDist = path.join(path.dirname(require.resolve('electron/package.json')), 'dist')
+  config.afterExtract = async ({ appOutDir }) => {
+    // electron-builder 对自定义目录保留了默认应用，成品不能带入。
+    fs.rmSync(path.join(appOutDir, 'resources/default_app.asar'), { force: true })
+    fs.rmSync(path.join(appOutDir, 'version'), { force: true })
+  }
+}
 if (process.platform === 'linux' && config.electronFuses) {
   // Linux 不支持 PE / Mach-O 中内嵌的 ASAR 完整性摘要。
   delete config.electronFuses.enableEmbeddedAsarIntegrityValidation
