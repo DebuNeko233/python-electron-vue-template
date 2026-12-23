@@ -3,6 +3,7 @@
  * 如果使用 taskkill /T，Python 被外部杀死会掩盖看门狗逻辑失败。
  */
 import assert from 'node:assert/strict'
+import appConfig from '../../src/shared/app-config.json' with { type: 'json' }
 import { spawn } from 'node:child_process'
 import { waitForJsonFile, isWindowsPidAlive, killWindowsPid } from './helpers.mjs'
 import fs from 'node:fs'
@@ -12,12 +13,12 @@ import { setTimeout as pause } from 'node:timers/promises'
 
 if (process.platform !== 'win32') throw new Error('Windows-only test')
 
-const executable = path.resolve('dist/win-unpacked/SampleApp.exe')
-assert.ok(fs.existsSync(executable), 'SampleApp.exe is missing')
+const executable = path.resolve('dist/win-unpacked', appConfig.productName + '.exe')
+assert.ok(fs.existsSync(executable), 'Application executable is missing: ' + executable)
 
 const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'sample-parent-exit-'))
 const report = path.join(folder, 'backend.json')
-const electron = spawn(executable, ['--smoke-parent-exit'], {
+const electron = spawn(executable, ['--smoke-parent-exit', '--user-data-dir=' + path.join(folder, 'profile')], {
   windowsHide: true,
   stdio: 'ignore',
   env: { ...process.env, APP_SMOKE_REPORT: report },
@@ -43,5 +44,5 @@ try {
 } finally {
   if (electron.exitCode === null && electron.pid) killWindowsPid(electron.pid)
   if (pythonPid && isWindowsPidAlive(pythonPid)) killWindowsPid(pythonPid)
-  fs.rmSync(folder, { force: true, recursive: true })
+  fs.rmSync(folder, { force: true, recursive: true, maxRetries: 5, retryDelay: 200 })
 }

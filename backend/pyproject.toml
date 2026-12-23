@@ -4,15 +4,20 @@ version = "0.1.0"
 description = "A small, independent FastAPI backend for the Electron starter."
 requires-python = ">=3.10"
 dependencies = [
+  "python-desktop-runtime>=0.2.0,<0.3",
   "fastapi>=0.115,<1",
-  "uvicorn[standard]>=0.30,<1",
   "pydantic>=2.7,<3",
   "loguru>=0.7,<1",
 ]
 
+[tool.uv.sources]
+python-desktop-runtime = { path = "../packages/python-desktop-runtime", editable = true }
+
 [dependency-groups]
 dev = [
-    "httpx2>=2.14,<2.15",
+    "nuitka==4.4.4",
+    "httpx2>=2.14,<2.15; python_version < '3.11'",
+    "httpx2>=2.18.1,<2.19; python_version >= '3.11'",
     "pytest>=8,<10",
 ]
 
@@ -24,4 +29,4 @@ build-backend = "hatchling.build"
 packages = ["src/sample_backend"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
+testpaths = ["tests", "../packages/python-desktop-runtime/tests"]

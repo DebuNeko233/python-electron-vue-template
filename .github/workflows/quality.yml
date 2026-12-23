@@ -19,12 +19,13 @@ jobs:
           node-version: '22'
       - uses: astral-sh/setup-uv@v6
         with:
-          version: '0.13.5'
+          version: '0.13.15'
       - run: corepack enable
       - run: pnpm install --no-lockfile
       - run: uv sync --project backend --group dev
       - run: uv run --project backend pytest -q
       - run: pnpm test:scripts
+      - run: uv run --project backend python -IB -m unittest discover -s scripts/tests
       - name: Verify automatic uv download with no global uv
         run: node --test scripts/tests/uv-bootstrap.test.mjs
         env:
@@ -33,41 +34,57 @@ jobs:
       - run: pnpm exec electron-vite build
       - name: Ensure dev Electron binary is installed before packaging
         run: pnpm electron:setup
-      - run: pnpm build
+      - name: Force a full hardened Windows build
+        run: pnpm build:full
       - name: Verify the selected Python is cached without downloads
         shell: pwsh
         run: |
           $version = (Get-Content backend/.python-version -Raw).Trim()
-          $python = uv python find --managed-python --no-project --no-python-downloads $version
+          $python = uv python find --system --managed-python --no-project --no-python-downloads $version
           if ($LASTEXITCODE -ne 0 -or !(Test-Path $python)) {
             throw "The build did not reuse a persistent uv-managed Python installation"
           }
           Write-Output "Cached Python: $python"
-      - name: Smoke-test packaged Python (HTTP / WebSocket / shutdown)
-        run: node scripts/smoke/backend.mjs
-      - name: Smoke-test packaged Electron launcher and process cleanup
-        run: node scripts/smoke/electron.mjs
+      - name: Build plain package without modifying the release
+        shell: pwsh
+        run: |
+          $release = 'dist/win-unpacked/resources/backend'
+          $before = (Get-FileHash "$release/manifest.json").Hash
+          pnpm build:plain
+          if ($LASTEXITCODE -ne 0) { throw "Plain build failed" }
+          if ((Get-FileHash "$release/manifest.json").Hash -ne $before) { throw "Release manifest changed" }
+          $source = 'runtime/Lib/site-packages/sample_backend/main.py'
+          if (Test-Path "$release/$source") { throw "Application source in release" }
+          if (!(Test-Path "dist/plain/win-unpacked/resources/backend/$source")) { throw "Plain source missing" }
+      - name: Smoke-test plain Python and Electron
+        run: |
+          node scripts/smoke/backend.mjs dist/plain/win-unpacked/resources/backend
+          if ($LASTEXITCODE -ne 0) { throw "Plain backend smoke failed" }
+          node scripts/smoke/electron.mjs dist/plain/win-unpacked
+      - name: Verify default build reuses the validated native extension
+        shell: pwsh
+        run: |
+          $plain = 'dist/plain/win-unpacked/resources/backend/manifest.json'
+          $before = (Get-FileHash $plain).Hash
+          $cache = Get-Content build/native-cache/manifest.json -Raw | ConvertFrom-Json
+          $log = Join-Path $env:RUNNER_TEMP 'incremental.log'
+          pnpm build | Tee-Object -FilePath $log
+          if ($LASTEXITCODE -ne 0) { throw "Incremental build failed" }
+          if (!(Select-String -Path $log -SimpleMatch 'Native cache hit:' -Quiet)) { throw "Cache not reused" }
+          $site = 'dist/win-unpacked/resources/backend/runtime/Lib/site-packages'
+          if ((Get-FileHash (Join-Path $site $cache.binary)).Hash -ne $cache.sha256) { throw "Unexpected binary" }
+          if ((Get-FileHash $plain).Hash -ne $before) { throw "Plain manifest changed" }
       - name: Check Python watchdog after forced Electron termination
         run: node scripts/smoke/parent-exit.mjs
-      - name: Upload portable Windows application
+      - name: Upload hardened Windows application
         uses: actions/upload-artifact@v4
         with:
           name: SampleApp-windows-x64
           path: dist/win-unpacked/
           if-no-files-found: error
           compression-level: 3
-      - name: Verify bundled Python
-        shell: pwsh
-        run: |
-          $manifest = "dist/win-unpacked/resources/backend/manifest.json"
-          if (!(Test-Path $manifest)) { throw "Backend manifest missing" }
-          $config = Get-Content $manifest -Raw | ConvertFrom-Json
-          $python = Join-Path "dist/win-unpacked/resources/backend" $config.python
-          if (!(Test-Path $python)) { throw "Bundled Python missing: $python" }
-          & $python -I -c "import sample_backend, fastapi, uvicorn, loguru; print('Bundled runtime OK')"
-          if ($LASTEXITCODE -ne 0) { throw "Bundled Python failed" }
 
-  # Linux 只校验跨平台源码、Node 辅助工具和 Python 单测；不打 Windows 包。
+  # Linux 校验源码、脚本及 Python 兼容性。
   test-linux:
     runs-on: ubuntu-latest
     steps:
@@ -77,11 +94,45 @@ jobs:
           node-version: '22'
       - uses: astral-sh/setup-uv@v6
         with:
-          version: '0.13.5'
+          version: '0.13.15'
       - run: corepack enable
       - run: pnpm install --no-lockfile
       - run: uv sync --project backend --group dev
       - run: uv run --project backend pytest -q
+      - name: Verify TestClient on Python 3.10 with the compatible httpx2 branch
+        run: uv run --isolated --project backend --python 3.10 --group dev pytest -q backend/tests packages/python-desktop-runtime/tests
       - run: pnpm test:scripts
+      - run: uv run --project backend python -IB -m unittest discover -s scripts/tests
       - run: pnpm typecheck
       - run: pnpm exec electron-vite build
+
+  native-release:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: '0.13.15'
+      - run: corepack enable
+      - run: pnpm install --no-lockfile
+      - name: Build and smoke-test a local installer without publishing
+        run: pnpm build:release
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+          DESKTOP_SMOKE_RUNNER: ${{ runner.environment }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ runner.os }}-${{ runner.arch }}
+          path: |
+            dist/installers/*.AppImage
+            dist/installers/*.dmg
+            dist/installers/*.zip
+          if-no-files-found: error
+          compression-level: 0

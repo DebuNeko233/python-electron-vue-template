@@ -14,6 +14,8 @@ const documents = [
   'CHANGELOG.md',
   'AGENTS.md',
   'backend/README.md',
+  'packages/electron-python-runtime/README.md',
+  'packages/python-desktop-runtime/README.md',
   ...fs.readdirSync(path.join(root, 'docs'))
     .filter((name) => name.endsWith('.md'))
     .map((name) => 'docs/' + name),

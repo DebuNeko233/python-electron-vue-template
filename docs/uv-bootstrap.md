@@ -1,54 +1,36 @@
-# 自动安装 uv：开发机无需预装
+# 开发脚本如何找到 uv
 
-本模板的 Node.js 开发脚本会自动寻找 uv。**最终运行绿色软件的电脑不需要 uv，且软件不会从网络下载安装 uv。**
+在项目根目录运行以下命令，确认后端解释器路径和版本。
 
-## 检测与安装顺序
-
-1. 尝试系统命令 `uv self version`，只有成功且返回 `uv x.y.z` 才采用它。
-2. 系统没有可用 uv，则检查被 Git 忽略的 `.tools/uv/0.13.5/<系统-架构>/uv.exe`（Windows），或 `uv`（macOS/Linux）。
-3. 本地也不存在，则从 [Astral uv 官方发布页面](https://github.com/astral-sh/uv/releases) 下载 **uv 0.13.5** 的对应二进制压缩包和它的 `.sha256` 文件。
-4. 对下载归档计算 SHA-256 并严格比较官方发布的值；只有一致才提取二进制，通过 `uv self version` 检查后原子写入本地缓存。
-5. 下次重复使用，不再下载。两次并发请求通过下载锁避免重复安装。
-
-该版本是**自动引导的已知兼容版本**，不是固定 Python 的版本；系统已安装的 uv 会优先使用。要升级本地引导版本可在 `scripts/uv-bootstrap.mjs` 中修改 `BOOTSTRAP_UV_VERSION` 并运行 CI 验证。
-
-## 哪些命令自动引导？
-
-~~~powershell
-pnpm dev
-pnpm dev:backend
-pnpm test:backend
+```powershell
 pnpm python:info
-pnpm python:use 3.11
-pnpm build
-~~~
+```
 
-只执行 `pnpm install` 安装前端依赖，不需要 uv。
-单独执行 `pnpm dev:frontend` 只启动 Electron/Vue，也不需要 uv。
+首次运行可能下载 uv、Python 和依赖。命令成功后，开发环境通常位于 `backend/.venv/`。**项目本地的 uv 不会加入系统 PATH**，因此此时在终端直接输入 `uv` 仍可能提示找不到命令。
 
-## 下载位置和支持的系统
+## 哪些操作需要 uv
 
-- Windows x64：`.tools/uv/0.13.5/win32-x64/uv.exe`
-- Windows ARM64、Linux x64/ARM64、macOS Intel/Apple Silicon：自动选择官方对应归档。
-- 其他系统：提示手工安装，不会猜测不兼容的可执行文件。
+- `pnpm run setup`、`pnpm dev`、`pnpm dev:combined`、`pnpm dev:backend`、`pnpm test:backend`、`pnpm python:info`、`pnpm python:list`、`pnpm python:use` 和三种打包命令都会检查 uv。
+- `pnpm install` 和 `pnpm dev:frontend` 不需要 uv。前端单独启动后，依赖 Python 的功能需要等后端上线。
+- 最终用户直接运行[发行目录](portable-build.md)中的 EXE。程序使用内置 CPython，不需要 uv。
 
-`.tools/` 被 `.gitignore` 忽略，不会提交到 Git；且没有写入系统 PATH，不会修改全局 uv 或 Windows 安装目录。
-Python 解释器仍由 uv 管理并复用，发行构建只会把独立 Python 复制到 `resources/backend/runtime`，**不会把本地 uv 工具复制到绿色目录**。
+## 查找顺序
 
-## 网络问题
+1. [引导脚本](../scripts/uv-bootstrap.mjs)执行 `uv self version`，如果命令成功且返回可识别的版本号，就使用系统 uv。
+2. 否则查找项目缓存。Windows x64 的路径为 `.tools/uv/0.13.15/win32-x64/uv.exe`。这里的版本号只用于引导工具，Python 版本由 `backend/.python-version` 决定。
+3. 两处均不可用时，从 [Astral 官方发布页](https://github.com/astral-sh/uv/releases)下载对应平台的归档和 `.sha256`。校验一致后才用系统 `tar` 解压，写入缓存并检查可执行文件。多个终端同时启动时使用同一把下载锁。
 
-仅在**系统 uv 和本地缓存都不存在**时需要下载 uv。
-首次下载时必须能连接到 GitHub Releases；离线、代理阻断、校验失败都会拒绝安装并给出明确报错。
-遇到无法下载，可用开发机的标准方式手工安装 uv，然后重新执行命令。
+脚本提供 Windows、Linux 和 macOS 的 x64、ARM64 归档选择。应用构建支持的系统与架构以[打包指南](portable-build.md)为准。`.tools/` 由 Git 忽略，不和应用一起分发。
 
-自动引导仅运行 Node.js 和系统自带的 `tar` 解压官方归档；不执行从互联网直接获取的 PowerShell/Shell 安装脚本。
+## 下载失败时
 
-## 验证
+| 提示 | 检查方法 |
+| --- | --- |
+| 下载超时或 HTTP 错误 | 确认网络可读取 GitHub Releases 的归档及对应校验文件。受限网络可先按 [uv 安装指南](https://docs.astral.sh/uv/getting-started/installation/)安装系统 uv，再开终端重试 |
+| `SHA256 mismatch` | 停止使用该归档，检查下载是否完整、代理是否返回了其他内容。保留校验步骤 |
+| `Could not extract` | 用 `Get-Command tar` 确认解压工具可用，再检查临时目录是否可写 |
+| `Timed out waiting for another uv bootstrap` | 等待其他启动进程结束后重试。脚本会处理超时的下载锁 |
 
-~~~powershell
-pnpm test:scripts
-pnpm test:backend
-pnpm build
-~~~
+如果日志已开始下载 Python 或解析 Python 包，uv 已可用，接下来检查[依赖和解释器](dependencies.md)。缓存中只有 uv 时，首次安装解释器和依赖仍需网络。
 
-CI 包含无网络单元测试和 Windows **模拟系统没有 uv 的官方二进制下载安装测试**。
+修改引导版本时同步检查 `BOOTSTRAP_UV_VERSION`、CI 所用版本和本页缓存路径。运行 `node --test scripts/tests/uv-bootstrap.test.mjs` 检查离线逻辑，Windows CI 还会在没有系统 uv 的条件下验证真实下载。

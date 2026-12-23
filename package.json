@@ -4,7 +4,13 @@
   "private": true,
   "type": "module",
   "main": "./out/main/index.js",
+  "bin": {
+    "create-python-electron-vue": "./packages/create-python-electron-vue/cli.mjs"
+  },
   "scripts": {
+    "create:app": "node scripts/project.mjs create",
+    "configure": "node scripts/project.mjs configure",
+    "project:info": "node scripts/project.mjs show",
     "dev": "node scripts/dev.mjs",
     "dev:combined": "node scripts/dev.mjs --combined",
     "dev:frontend": "node scripts/ensure-electron.mjs && electron-vite dev",
@@ -13,30 +19,44 @@
     "python:use": "node scripts/python.mjs use",
     "python:info": "node scripts/python.mjs info",
     "python:list": "node scripts/python.mjs list",
+    "check": "pnpm run typecheck && pnpm run test:scripts && pnpm run test:backend",
     "typecheck": "vue-tsc --noEmit -p tsconfig.web.json && tsc --noEmit -p tsconfig.node.json",
     "test:backend": "node scripts/python.mjs test",
     "build": "node scripts/build.mjs",
+    "build:full": "node scripts/build.mjs --full",
+    "build:plain": "node scripts/build.mjs --plain",
     "clean": "node scripts/clean.mjs",
     "electron:setup": "node scripts/ensure-electron.mjs",
-    "test:scripts": "node --test"
+    "test:scripts": "node --test",
+    "pack:cli": "node packages/create-python-electron-vue/pack.mjs",
+    "build:release": "node scripts/build.mjs --release",
+    "framework:upgrade": "node scripts/project.mjs upgrade"
   },
   "dependencies": {
-    "vue": "^3.5.44",
-    "ws": "^8.22.0"
+    "vue": "^3.5.48",
+    "ws": "^8.23.4"
   },
   "devDependencies": {
-    "@types/node": "^22.20.5",
+    "@electron/asar": "^4.3.4",
+    "@electron/fuses": "2.1.3",
+    "@types/node": "^22.20.8",
     "@types/ws": "^8.18.2",
-    "@vitejs/plugin-vue": "^6.0.10",
-    "electron": "^45.0.0",
+    "@vitejs/plugin-vue": "^6.1.2",
+    "electron": "^45.8.2",
     "electron-builder": "^26.18.0",
+    "electron-python-runtime": "file:packages/electron-python-runtime",
+    "electron-updater": "^6.8.11",
     "electron-vite": "^6.0.0",
+    "javascript-obfuscator": "4.1.1",
+    "js-yaml": "^4.3.3",
+    "resedit": "^3.1.1",
     "typescript": "^6.0.3",
-    "vite": "^8.3.5",
-    "vue-tsc": "^3.3.13"
+    "vite": "^8.4.5",
+    "vue-tsc": "^3.4.4"
   },
   "engines": {
-    "node": ">=22"
+    "node": ">=22.12.0"
   },
-  "description": "Portable Electron + Vue + FastAPI starter with uv-managed Python"
+  "description": "Portable Electron + Vue + FastAPI starter with uv-managed Python",
+  "author": "Desktop App"
 }
