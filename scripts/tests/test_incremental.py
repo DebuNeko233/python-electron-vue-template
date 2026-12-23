@@ -40,10 +40,11 @@ class IncrementalTests(unittest.TestCase):
 
     def fake_nuitka(self, work, uv):
         self.calls += 1
-        report = ('<report completion="yes" mode="package">'
+        report = ('<?xml version="1.0" encoding="utf8"?>'
+                  '<report completion="yes" mode="package"><path value="星河工具/backend"/>'
                   '<module name="sample_backend" kind="CompiledPythonPackage"/>'
                   '<module name="sample_backend._entry" kind="CompiledPythonModule"/></report>')
-        (work / 'report.xml').write_text(report)
+        (work / 'report.xml').write_text(report, encoding='utf-8')
         binary = work / 'out' / self.binary
         binary.parent.mkdir()
         binary.write_bytes(f'binary-{self.calls}'.encode())

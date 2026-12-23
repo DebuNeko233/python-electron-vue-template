@@ -27,7 +27,7 @@ Get-Content .\backend.log -Tail 30 -Wait
 
 按 `Ctrl+C` 停止跟踪。Electron 时间戳为 UTC，Python 默认使用本地时间，对照前请先统一时区。
 
-Electron 默认启用本地崩溃报告且关闭自动上传。崩溃转储由 Electron 管理，可能包含进程内存中的敏感数据。调试时用 `app.getPath('crashDumps')` 在主进程定位，在 `startDesktop` 传入 `crashReports: false` 可以关闭此功能。
+Electron 默认启用本地崩溃报告且关闭自动上传。崩溃转储由 Electron 管理，可能包含进程内存中的敏感数据。调试时用 `app.getPath('crashDumps')` 在主进程定位，在 `pnpm configure` 的可选功能中取消勾选本地崩溃记录即可关闭。
 
 ## 添加一条可定位的日志
 

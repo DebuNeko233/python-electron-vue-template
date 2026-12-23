@@ -49,7 +49,8 @@ def expected_modules(package):
 
 
 def verify_report(report, expected):
-    root = ElementTree.parse(report).getroot()
+    # Nuitka 写出的 utf8 声明会让 Expat 在遇到中文路径时解析失败。
+    root = ElementTree.parse(report, parser=ElementTree.XMLParser(encoding='utf-8')).getroot()
     modules = {m.attrib['name']: m.attrib['kind'] for m in root.findall('module')}
     if root.get('completion') != 'yes' or root.get('mode') != 'package':
         raise RuntimeError('Nuitka compilation incomplete')

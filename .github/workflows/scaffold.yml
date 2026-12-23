@@ -24,9 +24,12 @@ jobs:
           node packages/create-python-electron-vue/pack.mjs
           if ($LASTEXITCODE -ne 0) { throw "npm pack failed" }
           $archive = (Get-ChildItem dist/modules/*.tgz).Name
-          npx --yes "./dist/modules/$archive" create orbit-desk --preset minimal --backend orbit_service_backend --app-id dev.orbit.desk --yes
+          npx --yes "./dist/modules/$archive" create orbit-desk --preset minimal --backend orbit_service_backend --app-id dev.orbit.desk --features "accounts,crash-reports" --yes
           if ($LASTEXITCODE -ne 0) { throw "Creation failed" }
           node scripts/project.mjs configure orbit-desk --product "星河工具 Pro" --width 1280 --height 800 --yes
+          if ($LASTEXITCODE -ne 0) { throw "Configuration failed" }
+          $config = node scripts/project.mjs show orbit-desk | ConvertFrom-Json
+          if (($config.features -join ',') -ne 'sqlite,accounts,crash-reports') { throw "Incorrect feature selection" }
       - working-directory: orbit-desk
         run: pnpm install --no-lockfile
       - working-directory: orbit-desk

@@ -2,6 +2,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
+import { readFeatures, writeFeatures, switchesFile } from './project-features.mjs'
 import { parseRuntimeVersion } from './runtime-version.mjs'
 
 const appFile = 'src/shared/app-config.json'
@@ -9,12 +10,12 @@ const builderFile = 'electron-builder.yml'
 const pinFile = 'backend/.python-version'
 const metadata = ['package.json', appFile, builderFile, pinFile, 'backend/pyproject.toml']
 const json = value => JSON.stringify(value, null, 2) + '\n'
-const device = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i
+export const windowsDevice = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i
 
 export function validate(config) {
   const { name, backend, product, version, python, width, height } = config
   if (!/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(name) || name.length > 64 ||
-      device.test(name)) {
+      windowsDevice.test(name)) {
     throw new Error('项目名请使用小写英文开头的短横线名称，例如 my-app。')
   }
   if (!/^[a-z][a-z0-9]*(?:_[a-z0-9]+)*_backend$/.test(backend) || backend.length > 80) {
@@ -22,7 +23,7 @@ export function validate(config) {
   }
   // 显示名同时用作 Windows EXE 文件名，限制字符也避免插入构建器变量。
   if (!/^[\p{L}\p{N}][\p{L}\p{N} ._()-]{0,63}$/u.test(product) ||
-      /[ .]$|\.exe$/i.test(product) || device.test(product)) {
+      /[ .]$|\.exe$/i.test(product) || windowsDevice.test(product)) {
     throw new Error('显示名须适合作为 Windows 文件名，例如 星河工具 或 My App。')
   }
   const id = config['app-id']
@@ -33,7 +34,8 @@ export function validate(config) {
       version.split('.').some(part => Number(part) > 65535)) {
     throw new Error('应用版本须为三个整数，例如 1.0.0。')
   }
-  parseRuntimeVersion(python)
+  try { parseRuntimeVersion(python) }
+  catch { throw new Error('Python 版本应为 3.10 到 3.15，可指定补丁版本，例如 3.12.9。') }
   for (const [value, min] of [[width, 800], [height, 600]]) {
     if (!/^\d{3,4}$/.test(String(value)) || Number(value) < min || Number(value) > 8192) {
       throw new Error('窗口宽度范围 800–8192，高度范围 600–8192。')
@@ -73,6 +75,13 @@ export function readProject(root) {
     backend: field(files.get('backend/pyproject.toml'), /^packages = \["src\/(\w+)"\]$/gm, 'backend'),
     python: files.get(pinFile).trim(),
   }
+  // 旧版本没有独立开关文件，仍可查看配置和升级运行时。
+  const switches = switchesFile(config.backend)
+  if (Object.hasOwn(app, 'crashReports') || fs.existsSync(path.join(root, switches))) {
+    const source = read(root, switches)
+    files.set(switches, source)
+    Object.assign(config, readFeatures(source, app))
+  }
   return { config: validate(config), files }
 }
 
@@ -93,9 +102,15 @@ export function settings(files, config, create) {
   const builder = files.get(builderFile)
     .replace(/^appId: \S+$/m, 'appId: ' + config['app-id'])
     .replace(/^productName: ".*"$/m, 'productName: ' + JSON.stringify(product))
-  return new Map([
-    ['package.json', json(pkg)], [appFile, json(app)], [builderFile, builder], [pinFile, python + '\n'],
+  const changes = new Map([
+    ['package.json', json(pkg)], [builderFile, builder], [pinFile, python + '\n'],
   ])
+  if (config.features) {
+    const source = files.get(switchesFile(create ? 'sample_backend' : config.backend))
+    changes.set(switchesFile(config.backend), writeFeatures(source, app, config))
+  }
+  changes.set(appFile, json(app))
+  return changes
 }
 
 export function configureProject(root, current, config, dryRun) {
@@ -104,9 +119,9 @@ export function configureProject(root, current, config, dryRun) {
   for (const [file, content] of changes) {
     // 没改的字段保留原文件，包括使用者自定义的排版。
     if (file === 'package.json' && config.version === current.config.version) continue
-    if (file === appFile && ['product', 'width', 'height'].every(key => config[key] === current.config[key])) continue
     if (file === pinFile && config.python === current.config.python) continue
     const old = current.files.get(file)
+    if (file === appFile && content === json(JSON.parse(old))) continue
     if (content.replaceAll('\r\n', '\n') === old.replaceAll('\r\n', '\n')) continue
     const destination = path.join(root, file)
     const updated = old.includes('\r\n') ? content.replace(/\r?\n/g, '\r\n') : content

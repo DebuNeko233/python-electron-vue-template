@@ -13,6 +13,7 @@ startDesktop({
   developmentUrl: process.env.ELECTRON_RENDERER_URL,
   renderer: path.join(directory, '../renderer/index.html'),
   preload: path.join(directory, '../preload/index.cjs'),
+  crashReports: appConfig.crashReports,
   windows: {
     main: {
       width: appConfig.width, height: appConfig.height,

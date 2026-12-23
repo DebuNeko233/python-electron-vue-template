@@ -2,6 +2,7 @@
   "productName": "SampleApp",
   "width": 1200,
   "height": 790,
+  "crashReports": true,
   "updates": {
     "enabled": false,
     "feedURL": ""
